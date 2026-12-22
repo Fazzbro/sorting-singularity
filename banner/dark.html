@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1280, height=640, initial-scale=1.0" />
+<title>PextRadix &amp; Sorting Singularity — Social Preview (Dark)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1280px; height: 640px; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    background: #090D16;
+    color: #F8FAFC;
+    -webkit-font-smoothing: antialiased;
+  }
+  .canvas {
+    position: relative; width: 1280px; height: 640px; overflow: hidden;
+    background:
+      radial-gradient(circle at 20% 25%, rgba(16, 185, 129, 0.20) 0%, transparent 50%),
+      radial-gradient(circle at 82% 74%, rgba(59, 130, 246, 0.18) 0%, transparent 54%),
+      radial-gradient(circle at 50% 50%, #0F172A 0%, #070A12 100%);
+  }
+  .dot-grid {
+    position: absolute; inset: 0;
+    background-image: radial-gradient(rgba(248, 250, 252, 0.11) 1px, transparent 1px);
+    background-size: 24px 24px;
+    mask-image: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0.85) 35%, transparent 92%);
+  }
+  .vignette {
+    position: absolute; inset: 0; pointer-events: none;
+    box-shadow: inset 0 0 130px rgba(0, 0, 0, 0.65);
+  }
+
+  .hero {
+    position: absolute; left: 68px; top: 96px; width: 580px; z-index: 10;
+  }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 10px;
+    font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    color: #34D399;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(52, 211, 153, 0.32);
+    padding: 7px 14px; border-radius: 999px;
+    margin-bottom: 24px;
+  }
+  .dot-live { width: 8px; height: 8px; border-radius: 50%; background: #34D399; box-shadow: 0 0 10px #34D399; }
+  h1 {
+    font-size: 62px; font-weight: 900; line-height: 0.98; letter-spacing: -0.045em;
+    color: #F8FAFC; margin-bottom: 18px;
+  }
+  h1 .accent {
+    background: linear-gradient(120deg, #34D399 0%, #60A5FA 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .subtitle {
+    font-size: 19px; line-height: 1.48; color: #CBD5E1; font-weight: 500;
+    max-width: 520px; margin-bottom: 30px;
+  }
+  .pills { display: flex; flex-wrap: wrap; gap: 10px; }
+  .pill {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 13px; font-weight: 700; padding: 9px 15px; border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: rgba(15, 23, 42, 0.85);
+    color: #E2E8F0;
+  }
+  .pill.primary {
+    background: linear-gradient(120deg, #10B981, #2563EB);
+    color: #FFFFFF; border-color: transparent;
+  }
+  .footer-meta {
+    position: absolute; left: 68px; bottom: 38px; z-index: 10;
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 12.5px; color: #94A3B8; letter-spacing: 0.03em;
+  }
+
+  .card {
+    position: absolute; background: rgba(15, 23, 42, 0.92);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 16px; padding: 18px 20px;
+    box-shadow:
+      0 24px 48px -12px rgba(0, 0, 0, 0.65),
+      0 8px 18px -6px rgba(0, 0, 0, 0.45);
+  }
+  .card-tag {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+    color: #94A3B8; margin-bottom: 8px;
+  }
+  .card-big { font-size: 36px; font-weight: 900; letter-spacing: -0.04em; line-height: 1.05; color: #F8FAFC; }
+  .card-big.green { color: #34D399; }
+  .card-big.blue  { color: #60A5FA; }
+  .card-sub { font-size: 12.5px; color: #CBD5E1; margin-top: 6px; line-height: 1.38; }
+
+  .card-1 { right: 315px; top: 56px; width: 280px; transform: rotate(-5.5deg); z-index: 5; }
+  .card-2 { right: 54px;  top: 94px; width: 262px; transform: rotate(4.5deg);  z-index: 6; }
+  .card-3 { right: 292px; top: 306px; width: 310px; transform: rotate(3.2deg); z-index: 7; }
+  .card-4 { right: 48px;  top: 374px; width: 256px; transform: rotate(-4.8deg); z-index: 8; }
+
+  .bar-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-family: "Cascadia Code", Consolas, monospace; font-size: 11px; }
+  .bar-lbl { width: 88px; white-space: nowrap; color: #CBD5E1; font-weight: 600; }
+  .bar-track { flex: 1; height: 9px; background: rgba(148, 163, 184, 0.18); border-radius: 5px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 5px; }
+  .bar-val { width: 52px; text-align: right; font-weight: 700; color: #F8FAFC; }
+
+  .code-pill {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 11px; background: rgba(2, 6, 23, 0.8); border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 8px; padding: 9px 10px; margin-top: 8px; color: #E2E8F0; line-height: 1.5; white-space: nowrap;
+  }
+  .kw { color: #60A5FA; font-weight: 700; }
+  .fn { color: #34D399; font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="canvas" data-composition-id="social-dark" data-width="1280" data-height="640" data-duration="1">
+  <div class="dot-grid"></div>
+  <div class="vignette"></div>
+
+  <div class="hero">
+    <div class="eyebrow"><span class="dot-live"></span>C++20 · AVX2 · BMI2 PEXT/PDEP · ASAN CLEAN</div>
+    <h1>PextRadix &amp;<br/><span class="accent">Sorting Singularity</span></h1>
+    <p class="subtitle">Hardware-compressed active-bit radix sorting for scattered-entropy 64-bit keys — Morton 3D codes, composite SQL keys &amp; Snowflake IDs.</p>
+    <div class="pills">
+      <span class="pill primary">2.00× vs Intel x86-simd-sort</span>
+      <span class="pill">O(1) In-Place Space</span>
+      <span class="pill">15-Seed Verified</span>
+    </div>
+  </div>
+
+  <div class="footer-meta">AMD Ryzen 5 5500H (Zen 3) · 4/4 CTest + ASan · github.com/Fazzbro/sorting-singularity</div>
+
+  <div class="card card-1">
+    <div class="card-tag">10M 64-bit Morton 3D (80 MB)</div>
+    <div class="card-big green">83.6 ms</div>
+    <div class="bar-row">
+      <span class="bar-lbl">PextRadix O(1)</span>
+      <div class="bar-track"><div class="bar-fill" style="width:26%;background:#34D399;"></div></div>
+      <span class="bar-val">83.6 ms</span>
+    </div>
+    <div class="bar-row">
+      <span class="bar-lbl">Intel AVX2</span>
+      <div class="bar-track"><div class="bar-fill" style="width:51%;background:#60A5FA;"></div></div>
+      <span class="bar-val">167.4 ms</span>
+    </div>
+    <div class="bar-row">
+      <span class="bar-lbl">ska_sort</span>
+      <div class="bar-track"><div class="bar-fill" style="width:94%;background:#64748B;"></div></div>
+      <span class="bar-val">306.5 ms</span>
+    </div>
+  </div>
+
+  <div class="card card-2">
+    <div class="card-tag">Speedup vs Intel AVX2 (1M)</div>
+    <div class="card-big blue">1.45×–6.03×</div>
+    <div class="card-sub">
+      <strong>Telemetry (12b):</strong> 6.03× (1.22 ms)<br/>
+      <strong>Composite SQL (18b):</strong> 1.99× O(1)<br/>
+      <strong>Snowflake IDs (16b):</strong> 1.96× O(1)<br/>
+      <strong>Dense 64b (honest):</strong> 0.86×
+    </div>
+  </div>
+
+  <div class="card card-3">
+    <div class="card-tag">Active-Bit Decomposition Theorem</div>
+    <div class="code-pill">
+      <span class="kw">uint64_t</span> mask = <span class="fn">_pdep_u64</span>(chunk, Δ);<br/>
+      <span class="kw">uint32_t</span> dig  = <span class="fn">_pext_u64</span>(u, mask);<br/>
+      <span style="color:#94A3B8">// Passes: ceil(64/r) → ceil(k/r)</span>
+    </div>
+    <div class="card-sub">3-cycle BMI2 PEXT packs scattered bits; 16 KB L1 uint16 leaf finishes ≤21b keys in 2 passes.</div>
+  </div>
+
+  <div class="card card-4">
+    <div class="card-tag">Formal Audit &amp; Verification</div>
+    <div class="card-big">0 Errors</div>
+    <div class="card-sub">
+      ✓ 4/4 CTest + 2,000 fuzz trials<br/>
+      ✓ MSVC AddressSanitizer clean<br/>
+      ✓ 8-thread concurrent stress
+    </div>
+  </div>
+</div>
+</body>
+</html>

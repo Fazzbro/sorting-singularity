@@ -1,0 +1,24 @@
+# Build artifacts
+build/
+out/
+*.exe
+*.obj
+*.o
+*.lib
+*.a
+*.pdb
+*.ilk
+*.exp
+
+# Cloned third-party SOTA repos (reproducible via git clone instructions in README)
+third_party/
+
+# Editor / OS
+.vscode/
+.vs/
+*.suo
+*.user
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
