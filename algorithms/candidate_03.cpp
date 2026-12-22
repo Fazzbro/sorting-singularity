@@ -13,7 +13,11 @@
 #include "candidate_01.hpp"
 #include "avx2_kernels.hpp"
 #include <immintrin.h>
+#ifdef _MSC_VER
 #include <intrin.h>
+#else
+#include <x86intrin.h>
+#endif
 #include <algorithm>
 #include <cstring>
 
@@ -23,37 +27,21 @@ namespace c03_detail {
 constexpr size_t kVxLeafThreshold = 1024;
 constexpr unsigned kPextMaxBits   = 11; // 2^11 = 2048 counters (8 KB in L1d!)
 
-inline unsigned popcnt32(uint32_t x) noexcept {
-    return static_cast<unsigned>(__popcnt(x));
-}
-
-inline unsigned clz32(uint32_t x) noexcept {
-    unsigned long idx = 0;
-    _BitScanReverse(&idx, x);
-    return 31u - static_cast<unsigned>(idx);
-}
-
-inline unsigned ctz32(uint32_t x) noexcept {
-    unsigned long idx = 0;
-    _BitScanForward(&idx, x);
-    return static_cast<unsigned>(idx);
-}
-
-inline unsigned popcnt64(uint64_t x) noexcept {
-    return static_cast<unsigned>(__popcnt64(x));
-}
-
-inline unsigned clz64(uint64_t x) noexcept {
-    unsigned long idx = 0;
-    _BitScanReverse64(&idx, x);
-    return 63u - static_cast<unsigned>(idx);
-}
-
-inline unsigned ctz64(uint64_t x) noexcept {
-    unsigned long idx = 0;
-    _BitScanForward64(&idx, x);
-    return static_cast<unsigned>(idx);
-}
+#ifdef _MSC_VER
+inline unsigned popcnt32(uint32_t x) noexcept { return static_cast<unsigned>(__popcnt(x)); }
+inline unsigned clz32(uint32_t x) noexcept { unsigned long idx = 0; _BitScanReverse(&idx, x); return 31u - static_cast<unsigned>(idx); }
+inline unsigned ctz32(uint32_t x) noexcept { unsigned long idx = 0; _BitScanForward(&idx, x); return static_cast<unsigned>(idx); }
+inline unsigned popcnt64(uint64_t x) noexcept { return static_cast<unsigned>(__popcnt64(x)); }
+inline unsigned clz64(uint64_t x) noexcept { unsigned long idx = 0; _BitScanReverse64(&idx, x); return 63u - static_cast<unsigned>(idx); }
+inline unsigned ctz64(uint64_t x) noexcept { unsigned long idx = 0; _BitScanForward64(&idx, x); return static_cast<unsigned>(idx); }
+#else
+inline unsigned popcnt32(uint32_t x) noexcept { return static_cast<unsigned>(__builtin_popcount(x)); }
+inline unsigned clz32(uint32_t x) noexcept { return static_cast<unsigned>(__builtin_clz(x)); }
+inline unsigned ctz32(uint32_t x) noexcept { return static_cast<unsigned>(__builtin_ctz(x)); }
+inline unsigned popcnt64(uint64_t x) noexcept { return static_cast<unsigned>(__builtin_popcountll(x)); }
+inline unsigned clz64(uint64_t x) noexcept { return static_cast<unsigned>(__builtin_clzll(x)); }
+inline unsigned ctz64(uint64_t x) noexcept { return static_cast<unsigned>(__builtin_ctzll(x)); }
+#endif
 
 // -----------------------------------------------------------------------------
 // BMI2 PEXT/PDEP In-Place Bit-Entropy Compression Sort (<= 11 active bits)

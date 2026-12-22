@@ -6,7 +6,11 @@
 #include "avx2_kernels.hpp"
 #include "final_algorithm.hpp"
 #include <immintrin.h>
+#ifdef _MSC_VER
 #include <intrin.h>
+#else
+#include <x86intrin.h>
+#endif
 #include <algorithm>
 #include <cstring>
 #include <vector>
@@ -14,8 +18,13 @@
 namespace singularity {
 namespace pext_detail {
 
+#ifdef _MSC_VER
 inline unsigned popcnt32(uint32_t x) noexcept { return static_cast<unsigned>(__popcnt(x)); }
 inline unsigned popcnt64(uint64_t x) noexcept { return static_cast<unsigned>(__popcnt64(x)); }
+#else
+inline unsigned popcnt32(uint32_t x) noexcept { return static_cast<unsigned>(__builtin_popcount(x)); }
+inline unsigned popcnt64(uint64_t x) noexcept { return static_cast<unsigned>(__builtin_popcountll(x)); }
+#endif
 
 struct Probe64 {
     bool is_sorted;

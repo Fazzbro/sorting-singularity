@@ -25,6 +25,9 @@
 #include "datasets.hpp"
 
 // Official World-Record SOTA Libraries
+#ifdef ENABLE_GOOGLE_VQSORT
+#include "hwy/contrib/sort/vqsort.h"
+#endif
 #include "sota_ska_wrapper.hpp"
 #ifdef _MSC_VER
 #include <atomic>
@@ -51,6 +54,8 @@ constexpr int __builtin_clzl(unsigned long x) noexcept {
     while ((x & 0x80000000UL) == 0) { x <<= 1; ++n; }
     return n;
 }
+#else
+#define IPS4O_DISABLE_PARALLEL
 #endif
 #include "ips4o.hpp"
 #ifdef ENABLE_X86_SIMD_SORT
@@ -61,7 +66,9 @@ constexpr int __builtin_clzl(unsigned long x) noexcept {
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#ifdef _MSC_VER
 #include <execution>
+#endif
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -234,6 +241,10 @@ int main() {
 
         report("Suite1_i32", datasets::dist_name(d), N1, "std::sort",
                bench_multi_seed<int32_t>(N1, SEEDS, gen, [](int32_t* p, size_t n){ std::sort(p, p + n); }));
+#ifdef ENABLE_GOOGLE_VQSORT
+        report("Suite1_i32", datasets::dist_name(d), N1, "Google_VQSort",
+               bench_multi_seed<int32_t>(N1, SEEDS, gen, [](int32_t* p, size_t n){ hwy::VQSort(p, n, hwy::SortAscending()); }));
+#endif
 #ifdef ENABLE_X86_SIMD_SORT
         report("Suite1_i32", datasets::dist_name(d), N1, "Intel_x86simdsort_AVX2",
                bench_multi_seed<int32_t>(N1, SEEDS, gen, [](int32_t* p, size_t n){ x86simdsortStatic::qsort(p, n); }));
@@ -254,6 +265,10 @@ int main() {
         auto genf = [&](uint64_t seed) { return datasets::generate_f32(N1, false, seed); };
         report("Suite1_f32", "random_f32", N1, "std::sort",
                bench_multi_seed<float>(N1, SEEDS, genf, [](float* p, size_t n){ std::sort(p, p + n); }));
+#ifdef ENABLE_GOOGLE_VQSORT
+        report("Suite1_f32", "random_f32", N1, "Google_VQSort",
+               bench_multi_seed<float>(N1, SEEDS, genf, [](float* p, size_t n){ hwy::VQSort(p, n, hwy::SortAscending()); }));
+#endif
 #ifdef ENABLE_X86_SIMD_SORT
         report("Suite1_f32", "random_f32", N1, "Intel_x86simdsort_AVX2",
                bench_multi_seed<float>(N1, SEEDS, genf, [](float* p, size_t n){ x86simdsortStatic::qsort(p, n); }));
@@ -286,6 +301,10 @@ int main() {
 
         report("Suite2_i64", c.name, N1, "std::sort",
                bench_multi_seed<int64_t>(N1, SEEDS, gen, [](int64_t* p, size_t n){ std::sort(p, p + n); }));
+#ifdef ENABLE_GOOGLE_VQSORT
+        report("Suite2_i64", c.name, N1, "Google_VQSort",
+               bench_multi_seed<int64_t>(N1, SEEDS, gen, [](int64_t* p, size_t n){ hwy::VQSort(p, n, hwy::SortAscending()); }));
+#endif
 #ifdef ENABLE_X86_SIMD_SORT
         report("Suite2_i64", c.name, N1, "Intel_x86simdsort_AVX2",
                bench_multi_seed<int64_t>(N1, SEEDS, gen, [](int64_t* p, size_t n){ x86simdsortStatic::qsort(p, n); }));
@@ -310,6 +329,10 @@ int main() {
     {
         std::cout << "\n[Suite3 / int64 / morton_3d_21bit / N=10M (80 MB)]\n";
         auto gen = [&](uint64_t seed) { return gen_morton_3d_21bit(N10, seed); };
+#ifdef ENABLE_GOOGLE_VQSORT
+        report("Suite3_10M", "morton_3d_21bit_i64", N10, "Google_VQSort",
+               bench_multi_seed<int64_t>(N10, 5, gen, [](int64_t* p, size_t n){ hwy::VQSort(p, n, hwy::SortAscending()); }));
+#endif
 #ifdef ENABLE_X86_SIMD_SORT
         report("Suite3_10M", "morton_3d_21bit_i64", N10, "Intel_x86simdsort_AVX2",
                bench_multi_seed<int64_t>(N10, 5, gen, [](int64_t* p, size_t n){ x86simdsortStatic::qsort(p, n); }));
@@ -330,10 +353,16 @@ int main() {
         report("Suite3_PAR", "random_full32_10M", N10, "Intel_x86simdsort_1T",
                bench_multi_seed<int32_t>(N10, 5, gen, [](int32_t* p, size_t n){ x86simdsortStatic::qsort(p, n); }));
 #endif
+#ifdef ENABLE_GOOGLE_VQSORT
+        report("Suite3_PAR", "random_full32_10M", N10, "Google_VQSort_1T",
+               bench_multi_seed<int32_t>(N10, 5, gen, [](int32_t* p, size_t n){ hwy::VQSort(p, n, hwy::SortAscending()); }));
+#endif
         report("Suite3_PAR", "random_full32_10M", N10, "SingularitySort_CMP_1T",
                bench_multi_seed<int32_t>(N10, 5, gen, singularity_sort_cmp_i32));
+#ifdef _MSC_VER
         report("Suite3_PAR", "random_full32_10M", N10, "std_sort_par_unseq",
                bench_multi_seed<int32_t>(N10, 5, gen, [](int32_t* p, size_t n){ std::sort(std::execution::par_unseq, p, p + n); }));
+#endif
         report("Suite3_PAR", "random_full32_10M", N10, "Official_IPS4o_1T",
                bench_multi_seed<int32_t>(N10, 5, gen, [](int32_t* p, size_t n){ ips4o::sort(p, p + n); }));
         report("Suite3_PAR", "random_full32_10M", N10, "SingularitySort_PAR4_CMP",

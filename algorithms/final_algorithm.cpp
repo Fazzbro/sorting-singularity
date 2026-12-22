@@ -19,7 +19,11 @@
 #include "avx2_kernels.hpp"
 #include "baselines.hpp"
 #include <immintrin.h>
+#ifdef _MSC_VER
 #include <intrin.h>
+#else
+#include <x86intrin.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -32,12 +36,23 @@ namespace final_detail {
 // -----------------------------------------------------------------------------
 // Hardware Bit Helpers
 // -----------------------------------------------------------------------------
+#ifdef _MSC_VER
 inline unsigned popcnt32(uint32_t x) noexcept { return static_cast<unsigned>(__popcnt(x)); }
 inline unsigned clz32(uint32_t x) noexcept { unsigned long i = 0; _BitScanReverse(&i, x); return 31u - static_cast<unsigned>(i); }
 inline unsigned ctz32(uint32_t x) noexcept { unsigned long i = 0; _BitScanForward(&i, x); return static_cast<unsigned>(i); }
 inline unsigned popcnt64(uint64_t x) noexcept { return static_cast<unsigned>(__popcnt64(x)); }
 inline unsigned clz64(uint64_t x) noexcept { unsigned long i = 0; _BitScanReverse64(&i, x); return 63u - static_cast<unsigned>(i); }
 inline unsigned ctz64(uint64_t x) noexcept { unsigned long i = 0; _BitScanForward64(&i, x); return static_cast<unsigned>(i); }
+inline uint64_t bswap64(uint64_t x) noexcept { return _byteswap_uint64(x); }
+#else
+inline unsigned popcnt32(uint32_t x) noexcept { return static_cast<unsigned>(__builtin_popcount(x)); }
+inline unsigned clz32(uint32_t x) noexcept { return static_cast<unsigned>(__builtin_clz(x)); }
+inline unsigned ctz32(uint32_t x) noexcept { return static_cast<unsigned>(__builtin_ctz(x)); }
+inline unsigned popcnt64(uint64_t x) noexcept { return static_cast<unsigned>(__builtin_popcountll(x)); }
+inline unsigned clz64(uint64_t x) noexcept { return static_cast<unsigned>(__builtin_clzll(x)); }
+inline unsigned ctz64(uint64_t x) noexcept { return static_cast<unsigned>(__builtin_ctzll(x)); }
+inline uint64_t bswap64(uint64_t x) noexcept { return __builtin_bswap64(x); }
+#endif
 
 inline int log2_floor(size_t n) noexcept {
     int lg = 0;
@@ -498,9 +513,7 @@ inline size_t scan_asc_run_i32_avx2(const int32_t* data, size_t n, size_t start)
         __m256i nxt = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + pos + 1));
         int mask = _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(cur, nxt)));
         if (mask != 0) {
-            unsigned long tz = 0;
-            _BitScanForward(&tz, static_cast<unsigned long>(mask));
-            return pos + tz + 1;
+            return pos + ctz32(static_cast<uint32_t>(mask)) + 1;
         }
         pos += 8;
     }
@@ -517,9 +530,7 @@ inline size_t scan_desc_run_i32_avx2(const int32_t* data, size_t n, size_t start
         // Strictly descending: nxt < cur <=> cur > nxt; stops where !(cur > nxt)
         int mask = _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(cur, nxt))) ^ 0xFF;
         if (mask != 0) {
-            unsigned long tz = 0;
-            _BitScanForward(&tz, static_cast<unsigned long>(mask));
-            return pos + tz + 1;
+            return pos + ctz32(static_cast<uint32_t>(mask)) + 1;
         }
         pos += 8;
     }
@@ -1314,12 +1325,12 @@ inline bool str16_less_fast(const datasets::FixedStr16& a, const datasets::Fixed
     uint64_t a0, b0;
     std::memcpy(&a0, a.bytes.data(), 8);
     std::memcpy(&b0, b.bytes.data(), 8);
-    a0 = _byteswap_uint64(a0); b0 = _byteswap_uint64(b0);
+    a0 = bswap64(a0); b0 = bswap64(b0);
     if (a0 != b0) return a0 < b0;
     uint64_t a1, b1;
     std::memcpy(&a1, a.bytes.data() + 8, 8);
     std::memcpy(&b1, b.bytes.data() + 8, 8);
-    return _byteswap_uint64(a1) < _byteswap_uint64(b1);
+    return bswap64(a1) < bswap64(b1);
 }
 
 void msd_str16(datasets::FixedStr16* data, size_t n, int byte_idx) {

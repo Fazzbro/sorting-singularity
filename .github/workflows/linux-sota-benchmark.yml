@@ -1,0 +1,55 @@
+name: Linux SOTA Benchmark (Google VQSort, Intel x86-simd-sort, IPS4o, ska_sort)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/linux-sota-benchmark.yml'
+      - 'algorithms/pext_radix.*'
+      - 'benchmarks/sota_head_to_head.cpp'
+
+jobs:
+  linux-sota:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Print Linux CPU & Compiler Info
+        run: |
+          lscpu | grep -E "Model name|CPU\(s\):|Flags" || true
+          clang++ --version
+          g++ --version
+
+      - name: Build & Verify Core Tests (CTest)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+      - name: Clone & Build Official SOTA Libraries (Google Highway VQSort, Intel x86-simd-sort, IPS4o, ska_sort)
+        run: |
+          mkdir -p third_party
+          git clone --depth 1 https://github.com/google/highway third_party/highway
+          git clone --depth 1 https://github.com/intel/x86-simd-sort third_party/x86-simd-sort
+          git clone --depth 1 https://github.com/ips4o/ips4o third_party/ips4o
+          git clone --depth 1 https://github.com/skarupke/ska_sort third_party/ska_sort
+          cmake -S third_party/highway -B third_party/highway/build_hwy -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ \
+            -DHWY_ENABLE_TESTS=OFF -DHWY_ENABLE_EXAMPLES=OFF
+          cmake --build third_party/highway/build_hwy --target hwy hwy_contrib hwy_list_targets
+          ./third_party/highway/build_hwy/hwy_list_targets
+
+      - name: Compile & Run 15-Seed Head-to-Head SOTA Benchmark (vs Real Google VQSort!)
+        run: |
+          clang++ -O3 -march=native -mavx2 -mbmi2 -mpopcnt -std=c++17 -c \
+            -Ithird_party/ska_sort benchmarks/sota_ska_wrapper.cpp -o build/sota_ska_wrapper.o
+          clang++ -O3 -march=native -mavx2 -mbmi2 -mpopcnt -std=c++20 -pthread \
+            -DENABLE_GOOGLE_VQSORT -DENABLE_X86_SIMD_SORT \
+            -Ialgorithms -Ibenchmarks -Ithird_party/highway -Ithird_party/ips4o/include \
+            -Ithird_party/x86-simd-sort/src \
+            benchmarks/sota_head_to_head.cpp build/sota_ska_wrapper.o \
+            build/libsingularity_core.a \
+            third_party/highway/build_hwy/libhwy_contrib.a \
+            third_party/highway/build_hwy/libhwy.a \
+            -o build/sota_head_to_head
+          ./build/sota_head_to_head
