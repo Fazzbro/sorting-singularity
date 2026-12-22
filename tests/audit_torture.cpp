@@ -305,6 +305,20 @@ int main() {
         test_i64_all("fuzz_" + std::to_string(trial), v);
     }
 
+    // Plus speculative-mask mismatch torture (hidden active bit ONLY at index 1 or n-2, missed by 512-sample!)
+    {
+        for (size_t n : {size_t(10000), size_t(65537)}) {
+            std::vector<int64_t> v(n);
+            constexpr uint64_t kBaseMask = 0x000000000000FFFFULL; // 16 active bits in sample
+            for (size_t i = 0; i < n; ++i) v[i] = static_cast<int64_t>(0x1000000000000000ULL | (rng() & kBaseMask));
+            // Inject rare high bits ONLY at unsampled indices!
+            v[1]     |= static_cast<int64_t>(1ULL << 60);
+            v[n - 2] |= static_cast<int64_t>(1ULL << 52);
+            v[3]      = INT64_MIN;
+            test_i64_all("spec_mismatch_n=" + std::to_string(n), v);
+        }
+    }
+
     // Plus parallel 4T boundary torture (262143..262148 + duplicate-heavy 300k!)
     {
         for (size_t n : {size_t(262143), size_t(262144), size_t(262145), size_t(300007)}) {
