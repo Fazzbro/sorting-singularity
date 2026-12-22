@@ -1,9 +1,9 @@
 # PextRadix & PROJECT: SORTING SINGULARITY
 ## Hardware-Compressed Active-Bit Radix Sorting & Autonomous Algorithm Research
 
-An end-to-end algorithmic discovery and systems-engineering research project targeting high-throughput sorting on modern x86-64 AVX2/BMI2 processors (benchmarked on **AMD Ryzen 5 5500H, Zen 3, 4C/8T, 16 GB RAM, MSVC 19.51 x64**).
+An end-to-end algorithmic discovery and systems-engineering research project targeting high-throughput sorting on modern x86-64 AVX2/AVX-512 + BMI2 processors — benchmarked across **4 distinct CPUs, 2 operating systems, and 2 compilers** (Linux Clang 21 on **AMD EPYC 7763**, **Intel Xeon 6973P-C Granite Rapids**, and **AMD EPYC 9V45 Zen 5**, plus Windows MSVC 19.51 on **AMD Ryzen 5 5500H**).
 
-> **Verification:** **4/4 CTest suites passed** (`test_correctness`, `test_adversarial`, `test_stress`, `test_audit_torture` — 2,000 differential fuzzing trials + 8-thread concurrent stress + extreme `INT64_MIN`/`INT64_MAX`/`uint16_t` 65535–65537 boundary checks) and **0 memory errors under MSVC AddressSanitizer (`/fsanitize=address`)**.
+> **Verification:** **4/4 CTest suites passed** on both Windows MSVC and Linux Clang 21 (`test_correctness`, `test_adversarial`, `test_stress`, `test_audit_torture` — 2,000 differential fuzzing trials + 8-thread concurrent stress + speculative-mismatch & `uint16_t` 65535–65537 boundary checks) and **0 memory errors under MSVC AddressSanitizer (`/fsanitize=address`)**.
 
 ---
 
@@ -13,9 +13,28 @@ An end-to-end algorithmic discovery and systems-engineering research project tar
 
 ---
 
-## Major Benchmark 1 — 100% Win Rate (5 / 5) on 64-Bit Real-World Sparse-Entropy Keys vs. Official SOTA
+## Major Benchmark 1 — Verified Against Real Google Highway `VQSort` & Intel `x86-simd-sort` (Linux Clang 21 + Windows MSVC)
 
-Head-to-head against **official upstream Intel `x86-simd-sort` (NumPy/PyTorch AVX2)**, **Official `IPS⁴o`** (Axtmann et al., *ACM JEA*), **Official `ska_sort`**, and **`std::sort`** across **15 independent random seeds** (5 seeds at $N = 10^7$). Full analysis & theorem in [analysis/sota_head_to_head_report.md](analysis/sota_head_to_head_report.md).
+Head-to-head against **unmodified official upstream Google Highway `VQSort`** (`VQSORT_ENABLED=1` on Linux Clang 21 `-O3 -march=native`), **Intel `x86-simd-sort`** (NumPy/PyTorch), **Official `IPS⁴o`** (Axtmann et al., *ACM JEA*), **Official `ska_sort`**, and **`std::sort`** across **15 independent random seeds** (5 seeds at $N = 10^7$). Full multi-architecture analysis & theorem in [analysis/sota_head_to_head_report.md](analysis/sota_head_to_head_report.md).
+
+### A. Linux Clang 21 — AMD EPYC 7763 (Zen 3, AVX2) — **5 / 5 (100%) Clean Sweep vs. Real Google `VQSort`**
+*Reproducible GitHub Actions CI: [Run #51118923456](https://github.com/Fazzbro/sorting-singularity/actions/runs/51118923456) (`PextRadix v2.1`, Clang 21 `-O3 -march=native`). Both `PextRadix_InPlace_O1` ($O(1)$ space) and `PextRadix_LSD_Stable` individually beat Google `VQSort` on all 5/5 sparse-entropy workloads with non-overlapping 95% CIs.*
+
+| 64-Bit Workload ($N$, Size) | Official `ska_sort` | **Intel `x86-simd-sort`** | **Google `VQSort`** | **`PextRadix_InPlace_O1` ($O(1)$)** | **`PextRadix_LSD_Stable`** | **Best Speedup vs. Google `VQSort`** | **Best Speedup vs. `ska_sort`** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **`sparse_telemetry_12bit`** (1M, 8 MB) | 29.11 ms | 5.50 ms | 5.51 ms | 0.84 ms | **0.83 ms** *(1.20B/s!)* | **6.64×** *(6.56× in $O(1)$)* | **35.1×** |
+| **`snowflake_16bit`** (1M, 8 MB) | 13.78 ms | 10.91 ms | 11.06 ms | **5.77 ms** *(strictly $O(1)$!)* | 5.92 ms | **1.92×** | **2.39×** |
+| **`composite_sql_18bit`** (1M, 8 MB) | 29.19 ms | 10.93 ms | 10.99 ms | 6.57 ms *(1.67× in $O(1)$)* | **6.12 ms** | **1.80×** | **4.77×** |
+| **`morton_3d_21bit`** (1M, 8 MB) | 31.25 ms | 10.94 ms | 10.95 ms | 9.10 ms *(1.20× in $O(1)$)* | **6.50 ms** | **1.68×** | **4.81×** |
+| **`morton_3d_21bit`** (**10M, 80 MB**) | 348.70 ms | 125.97 ms | 126.77 ms | **74.93 ms** *(strictly $O(1)$!)* | 92.30 ms | **1.69×** | **4.65×** |
+| *Control: `random_full64_dense` (64/64 bits)* | *18.52 ms* | ***10.94 ms*** | *10.98 ms* | *13.56 ms (beats `ska_sort` 1.37×)* | *16.13 ms* | *0.81× (Google wins dense)* | *1.37×* |
+
+### B. Linux Clang 21 — Full AVX-512 Servers (Intel Xeon 6973P-C Granite Rapids & AMD EPYC 9V45 Zen 5)
+Even when **Google `VQSort` runs full 512-bit AVX-512 SIMD**:
+- **Intel Xeon 6973P-C (Granite Rapids, AVX-512 `AVX3_SPR`, [Run #51116937838](https://github.com/Fazzbro/sorting-singularity/actions/runs/51116937838)):** Strictly $O(1)$-space **`PextRadix_InPlace_O1` beats AVX-512 Google `VQSort` on 4 / 5 sparse workloads** with non-overlapping 95% CIs: **`sparse_telemetry_12bit`** (`1.03 ms` vs `3.46 ms`, **3.36×**), **`snowflake_16bit`** (`4.90 ms` vs `6.21 ms`, **1.27×**), **`composite_sql_18bit`** (`5.53 ms` vs `6.16 ms`, **1.11×**), and **10M `morton_3d_21bit`** (`85.14 ms` vs `93.25 ms`, **1.10×**; **4.23×** vs `ska_sort`). Google's AVX-512 `VQSort` edges out `PextRadix_InPlace_O1` on 1M `morton_3d_21bit` (`6.37 ms` vs `7.39 ms`) and wins dense `random_full64_dense` (`6.22 ms` vs `10.96 ms`).
+- **AMD EPYC 9V45 (Zen 5, full 512-bit AVX-512 `AVX3_ZEN4`, [Run #51113462529](https://github.com/Fazzbro/sorting-singularity/actions/runs/51113462529), `PextRadix v1`):** `PextRadix` hits **2.35 billion keys/sec** on `sparse_telemetry_12bit` (`0.43 ms` vs Google `1.98 ms`, **4.60× faster than Google**), beats **Intel `x86-simd-sort` (AVX-512) on 5 / 5 sparse workloads (`1.20×–7.65×`)**, while Google's native Zen 5 512-bit `VQSort` leads v1 by 7%–16% on the 16–21 bit workloads (`3.44–3.52 ms` vs `3.83–4.06 ms`, and `47.15 ms` vs `50.94 ms` at 10M).
+
+### C. Windows MSVC 19.51 — AMD Ryzen 5 5500H (Zen 3, AVX2) — **5 / 5 (100%) vs. Intel `x86-simd-sort`**
 
 | 64-Bit Workload ($N$, Size) | `std::sort` | Official `IPS⁴o` | Official `ska_sort` | **Intel `x86-simd-sort` (AVX2)** | **`PextRadix_InPlace_O1` ($O(1)$)** | **`PextRadix_LSD_Stable`** | **Best Speedup vs. Intel AVX2** | **Best Speedup vs. `ska_sort`** |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -26,7 +45,7 @@ Head-to-head against **official upstream Intel `x86-simd-sort` (NumPy/PyTorch AV
 | **`morton_3d_21bit`** (**10M, 80 MB**) | — | 327.11 ms | 306.48 ms | 167.42 ms | **83.58 ms** *(strictly $O(1)$!)* | 96.09 ms | **2.00×** | **3.67×** |
 | *Control: `random_full64_dense` (64/64 bits)* | *65.13 ms* | *31.32 ms* | *16.83 ms* | ***13.19 ms*** | *15.30 ms (beats `ska_sort` 1.10×)* | *28.69 ms* | *0.86× (Intel wins dense)* | *1.10×* |
 
-> **Scientific Integrity Note on Google Highway `VQSort`:** Upstream Highway explicitly sets `VQSORT_COMPILER_COMPATIBLE = 0` on MSVC Release builds (`hwy/contrib/sort/shared-inl.h:147`), silently falling back to scalar `HeapSort`. We excluded that invalid fallback rather than reporting misleading speedups; racing real AVX2/AVX-512 Google `VQSort` requires Linux Clang/GCC.
+> **Why Google `VQSort` is only in the Linux tables above:** Upstream Highway explicitly sets `VQSORT_COMPILER_COMPATIBLE = 0` on MSVC Release builds (`hwy/contrib/sort/shared-inl.h:147`), silently falling back to scalar `HeapSort`. We excluded that invalid Windows fallback and instead compiled real AVX2/AVX-512 `VQSort` (`VQSORT_ENABLED=1`) on Linux Clang 21 via GitHub Actions CI (`.github/workflows/linux-sota-benchmark.yml`).
 
 ---
 
@@ -161,5 +180,5 @@ Then compile `benchmarks/sota_ska_wrapper.cpp` (`/std:c++17`) and `benchmarks/so
 ## Known Limitations & Honest Engineering Boundaries
 1. **Stability:** `SingularitySort-CMP`, `SingularitySort-KEY`, and `PextRadix_InPlace_O1` are unstable. `PextRadix_LSD` is naturally stable for `(key, payload)` extensions when paired with a stable small-$N$ base case.
 2. **ISA Dependency:** Optimized specifically for x86-64 AVX2/BMI2. Pre-Zen-3 AMD CPUs (Zen/Zen+/Zen 2) have slow microcoded `PEXT`/`PDEP` (~18 cycles) and should use a `CPUID` guard to fall back to comparison sort.
-3. **Dense 32/64-Bit Random vs. Intel `x86-simd-sort`:** Intel's official AVX2 vectorized Quicksort remains faster on dense uniform random inputs (`13.19 ms` vs `15.30 ms` on 1M 64-bit; `5.53 ms` vs `9.33 ms` on 1M 32-bit). `PextRadix` excels specifically when key entropy is scattered across fewer than full bit-width ($k \le 24$ active bits across 64 bits).
+3. **Dense 32/64-Bit Random vs. Vectorized Quicksort (`Google VQSort` / `Intel x86-simd-sort`):** Vectorized SIMD Quicksort remains faster on dense uniform random inputs (`10.94–10.98 ms` vs `13.56 ms` on Linux Zen 3 AVX2; `6.22 ms` vs `10.96 ms` on Intel Granite Rapids AVX-512; `3.42 ms` vs `8.07 ms` on AMD Zen 5 AVX-512). `PextRadix` excels specifically when key entropy is scattered across fewer than full bit-width ($k \le 24$ active bits across 64 bits), where it beats Google `VQSort` on **5/5 workloads on Linux AVX2** and **4/5 workloads in strictly $O(1)$ space on Intel Granite Rapids AVX-512**.
 4. **Auxiliary Memory on Natural Runs:** `SingularitySort-CMP` uses $O(\log N)$ stack on general inputs, and up to $O(\min(l_1, l_2))$ temporary merge buffer when $\le 32$ natural monotone runs are detected (TLS retention capped at 2 MB; larger merges allocate and immediately free a local buffer).
