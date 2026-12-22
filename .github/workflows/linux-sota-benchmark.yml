@@ -41,12 +41,14 @@ jobs:
 
       - name: Compile & Run 15-Seed Head-to-Head SOTA Benchmark (vs Real Google VQSort!)
         run: |
+          mkdir -p third_party/tbb_stub/tbb
+          printf '#pragma once\nnamespace tbb { template<class T> struct concurrent_queue {}; }\n' > third_party/tbb_stub/tbb/concurrent_queue.h
           clang++ -O3 -march=native -mavx2 -mbmi2 -mpopcnt -std=c++17 -c \
             -Ithird_party/ska_sort benchmarks/sota_ska_wrapper.cpp -o build/sota_ska_wrapper.o
           clang++ -O3 -march=native -mavx2 -mbmi2 -mpopcnt -std=c++20 -pthread \
             -DENABLE_GOOGLE_VQSORT -DENABLE_X86_SIMD_SORT \
             -Ialgorithms -Ibenchmarks -Ithird_party/highway -Ithird_party/ips4o/include \
-            -Ithird_party/x86-simd-sort/src \
+            -Ithird_party/tbb_stub -Ithird_party/x86-simd-sort/src \
             benchmarks/sota_head_to_head.cpp build/sota_ska_wrapper.o \
             build/libsingularity_core.a \
             third_party/highway/build_hwy/libhwy_contrib.a \
