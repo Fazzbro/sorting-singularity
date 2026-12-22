@@ -1060,8 +1060,8 @@ void l3_buffered_msd_i32(int32_t* data, size_t n, int shift, int min_shift, cons
     }
 
     // L1-buffered scatter into fixed O(1) 2 MB L3-resident scratch (prevents L1 conflict misses!)
-    thread_local alignas(64) int32_t l3_scratch[kL3ScratchMax];
-    thread_local alignas(64) int32_t wbuf[256][kBlockB];
+    alignas(64) thread_local int32_t l3_scratch[kL3ScratchMax];
+    alignas(64) thread_local int32_t wbuf[256][kBlockB];
     uint8_t wcnt[256] = {};
 
     for (size_t i = 0; i < n; ++i) {
@@ -1155,8 +1155,8 @@ void ips2ra_msd_i32(int32_t* data, size_t n, int shift, int min_shift, const siz
         next_blk[b] = first_blk[b];
     }
 
-    thread_local alignas(64) int32_t l1_buf[256][kBlockB];
-    thread_local alignas(64) int32_t ovf_buf[256][2 * kBlockB];
+    alignas(64) thread_local int32_t l1_buf[256][kBlockB];
+    alignas(64) thread_local int32_t ovf_buf[256][2 * kBlockB];
     uint8_t buf_cnt[256] = {};
     uint8_t ovf_cnt[256] = {};
     size_t flushed_cnt[256] = {};

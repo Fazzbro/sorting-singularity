@@ -324,8 +324,8 @@ void pext_msd_inplace_64(int64_t* data, size_t n, const uint64_t* masks, const u
     }
 
     // Fixed O(1) 48 KB L1/overflow buffers (256 x 8 x 8B = 16 KB + 32 KB overflow)
-    thread_local alignas(64) int64_t l1_buf[256][kBlk64];
-    thread_local alignas(64) int64_t ovf_buf[256][2 * kBlk64];
+    alignas(64) thread_local int64_t l1_buf[256][kBlk64];
+    alignas(64) thread_local int64_t ovf_buf[256][2 * kBlk64];
     uint8_t buf_cnt[256] = {};
     uint8_t ovf_cnt[256] = {};
     size_t flushed_cnt[256] = {};
