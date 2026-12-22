@@ -1,11 +1,3 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/social_preview_dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/social_preview_light.png">
-    <img alt="PextRadix &amp; Sorting Singularity Social Preview" src="assets/social_preview.png" width="100%">
-  </picture>
-</p>
-
 # PextRadix & PROJECT: SORTING SINGULARITY
 ## Hardware-Compressed Active-Bit Radix Sorting & Autonomous Algorithm Research
 
