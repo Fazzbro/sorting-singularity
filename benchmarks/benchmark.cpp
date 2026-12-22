@@ -22,7 +22,11 @@
 #include "../algorithms/final_algorithm.hpp"
 #endif
 
+#ifdef _MSC_VER
 #include <intrin.h>
+#else
+#include <x86intrin.h>
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cmath>
