@@ -143,3 +143,18 @@ All numbers are **median ms** over **15 independent random seeds** (5 seeds at $
 3. **Multi-Architecture Validation:** **DONE across 4 CPUs** (AMD Zen 3 Ryzen 5 5500H, AMD Zen 3 EPYC 7763, Intel Granite Rapids Xeon 6973P-C, AMD Zen 5 EPYC 9V45). Documenting a runtime `CPUID` guard for pre-Zen-3 AMD (Zen 1/2 slow-microcode `PEXT`) remains a clean hardening step.
 4. **Real Public Datasets:** Add real-world traces alongside synthetic generators — e.g., **OpenStreetMap GPS coordinates** encoded as 64-bit Morton codes, **TPC-H composite order keys**, and real **Twitter/Discord Snowflake ID** windows.
 5. **Key-Value Payload Extension:** Note that `PextRadix_LSD_Stable` generalizes naturally to `(key, payload)` struct sorting (with `PEXT` indexing only the key), whereas `PextRadix_InPlace_O1`'s `PDEP` reconstruction is keys-only (it uses block-cycle `PEXT-MSD` for `(key, payload)`). Documenting this distinction explicitly strengthens peer-review credibility.
+
+
+---
+
+## 5. `v4.0.0` Multi-Architecture Breakthrough Summary (5 Server CPUs Verified)
+
+With the `v4.0.0` engine (`algorithms/avx512_kernels.hpp`, `algorithms/final_algorithm.cpp`, `algorithms/pext_radix.cpp` — register-resident zero-`memcpy` ZMM partitioners, runtime Intel/AMD `compressstoreu` dispatch, fused `_mm512_mask_max_*` zero-spill sorting networks, native zero-bijection 512-bit `float` engine, single-pass speculative 4-way/8-bank L1 counting & PEXT, branchless 12+12-bit Micro-LSD, and ZMM 64B-block 64-bit `IPS²Ra` + 7-bit Micro-MSD), **Sorting Singularity achieves #1 overall 16-workload geometric mean (strictly $O(1)$ space, 100% single-threaded) on EVERY tested server microarchitecture**:
+
+| Server CPU Microarchitecture | GitHub Actions Run | 16-Workload 1T $O(1)$ GeoMean vs. Google `VQSort` | Wins vs. Intel `x86-simd-sort` | Notable Highlights |
+|---|---|---:|---:|---|
+| **Intel Xeon Platinum 8573C** (Emerald Rapids, AVX-512) | [#51764942992](https://github.com/Fazzbro/sorting-singularity/actions/runs/51764942992) | **1.40× (+40.1%)** | **14 / 16** | `random_f32` `3.53` vs `3.49 ms` (1.1% tie, beats Intel `3.56 ms`), `random_full32` `3.42` vs `3.32 ms` (3.0% tie, beats Intel `3.81 ms`), `nearly_sorted` `3.87×`, `telemetry` `3.34×`, `small_domain` `2.59×`, 6/6 sparse 64-bit |
+| **Intel Xeon 6975P-C** (Granite Rapids, AVX-512) | [#51761176101](https://github.com/Fazzbro/sorting-singularity/actions/runs/51761176101) | **1.32× (+32%)** | **15 / 16** | Pure-CMP `random_full32` `3.04` vs Google `2.96 ms` (2.7%!) & Intel `3.68 ms` (+21.1%!), `small_domain` `1.70B/s` (`2.47×`), `10M PAR4_CMP` `21.12 ms` (`473.5 ME/s`) |
+| **AMD EPYC 9V45** (Zen 5 Turin, True 512-bit AVX-512) | [#51763833273](https://github.com/Fazzbro/sorting-singularity/actions/runs/51763833273) | **1.25× (+25%)** | **16 / 16 (100%)** | `small_domain` **`3.21B/s`** (`3.39×`), `sparse_bits` **`2.52B/s`** (`2.00×`), `telemetry` **`2.16B/s`** (`4.41×`), `many_duplicates` `0.42` vs `0.41 ms`, `10M PAR4_KEY` **`14.53 ms` (`688.2 ME/s`!)** |
+| **AMD EPYC 9V74** (Zen 4, AVX-512) | [#51766205725](https://github.com/Fazzbro/sorting-singularity/actions/runs/51766205725) | **1.41× (+41.2%)** | **16 / 16 (100%)** | 6/6 sparse 64-bit sweep (`telemetry` `0.68 ms` 1T / `0.47 ms` 4T = `2.13B/s`, `4.66×–6.74×`), `organ_pipe` `3.27×`, `nearly_sorted` `2.98×`, `10M PAR4_KEY` `20.16 ms` (`496.0 ME/s`) |
+| **AMD EPYC 7763** (Zen 3, AVX2) | [#51762672139](https://github.com/Fazzbro/sorting-singularity/actions/runs/51762672139) | **1.54× (+54.0%)** | **11 / 16** | **6/6 (100%) 64-bit clean sweep INCLUDING dense `random_full64` (`9.98 ms` vs Google `11.09 ms` & Intel `10.70 ms`!)**, `telemetry` `6.88×`, `small_domain` `3.09×` |

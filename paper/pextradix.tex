@@ -24,7 +24,7 @@
 \begin{abstract}
 High-throughput in-memory sorting on modern x86-64 processors is dominated by vectorized Quicksort engines (Google Highway \texttt{VQSort}, Intel \texttt{x86-simd-sort}) and byte-aligned radix sorters (\texttt{IPS\textsuperscript{2}Ra}, \texttt{ska\_sort}). However, real-world 64-bit keys in spatial databases (3D Morton Z-order codes), analytical SQL engines (multi-column composite keys), distributed systems (Snowflake IDs), and quantized telemetry frequently carry low effective bit-entropy $k \ll 64$ \emph{scattered across non-contiguous bit positions}. Conventional byte-aligned radix sorters cannot skip interior zero gaps without incurring $\lceil w/8 \rceil = 8$ passes or deep recursion, while vectorized comparison sorters remain bound by $\Omega(n \log n)$ comparisons.
 
-We present \textbf{\texttt{PextRadix}}, a generalized multi-pass radix sorting family that leverages hardware x86-64 BMI2 \texttt{PEXT}/\texttt{PDEP} instructions to compress any scattered active-bit support $\Delta = \bigvee_i (u_i \oplus u_0)$ of cardinality $k = \operatorname{popcnt}(\Delta)$ into $d = \lceil k/r \rceil$ tightly packed order-preserving radix passes regardless of bit contiguity. We prove order preservation, pass-count optimality, and overflow freedom for our L1-resident \texttt{uint16\_t} leaf shortcut, and introduce \emph{L1-Resident $O(1)$-Scratch Micro-LSD Leaf Completion}, which extends single-global-pass strictly $O(1)$-space sorting up to $k \le 24$ active bits. Combined with \textbf{\texttt{Singularity-VQ}} (a zero-spill 4$\times$-unrolled branchless AVX2/AVX-512 block partitioner with runtime \texttt{CPUID} dispatch), \texttt{PextRadix} achieves a \textbf{5/5 clean sweep} against unmodified Google Highway \texttt{VQSort} on Linux AVX2 (1.68$\times$--6.64$\times$ speedup, up to 2.35B keys/s on Zen 5), \textbf{4/5 strictly $O(1)$-space wins} against AVX-512 \texttt{VQSort} on Intel Granite Rapids, and up to \textbf{35.1$\times$} over \texttt{ska\_sort}.
+We present \textbf{\texttt{PextRadix}}, a generalized multi-pass radix sorting family that leverages hardware x86-64 BMI2 \texttt{PEXT}/\texttt{PDEP} instructions to compress any scattered active-bit support $\Delta = \bigvee_i (u_i \oplus u_0)$ of cardinality $k = \operatorname{popcnt}(\Delta)$ into $d = \lceil k/r \rceil$ tightly packed order-preserving radix passes regardless of bit contiguity. We prove order preservation, pass-count optimality, and overflow freedom for our L1-resident \texttt{uint16\_t} leaf shortcut, and introduce \emph{L1-Resident $O(1)$-Scratch Micro-LSD Leaf Completion}, which extends single-global-pass strictly $O(1)$-space sorting up to $k \le 24$ active bits. Combined with \textbf{\texttt{Singularity-VQ} v4.0} (a register-resident zero-\texttt{memcpy} 512-bit AVX-512/AVX2 partitioner with runtime Intel/AMD \texttt{CPUID} dispatch, fused \texttt{vpmaxsd} sorting networks, and native zero-bijection 512-bit IEEE-754 \texttt{float} kernels), our unified $O(1)$-space single-threaded engine achieves \textbf{1.25$\times$--1.54$\times$ faster 16-workload geometric mean than unmodified Google Highway \texttt{VQSort}} across all five tested x86-64 server microarchitectures (Intel Emerald Rapids, Granite Rapids; AMD Zen 3, Zen 4, Zen 5), a \textbf{6/6 64-bit clean sweep including dense 64-bit random} on AVX2, peak single-threaded throughput of \textbf{3.21 billion keys/s} on Zen 5, and up to \textbf{6.88$\times$} over Google \texttt{VQSort} and \textbf{35.1$\times$} over \texttt{ska\_sort}.
 \end{abstract}
 
 \section{Introduction}
@@ -145,6 +145,23 @@ We evaluate unmodified upstream Google Highway \texttt{VQSort} (\texttt{VQSORT\_
 \texttt{i32\_random\_dense} (1M) & 62.14 & --- & \textbf{6.49} & --- \\
 \texttt{i32\_many\_dups} (1M) & 11.48 & --- & \textbf{1.42} & --- \\
 \texttt{kv\_sql\_18b\_16B} (1M) & 64.17 (\texttt{stable}) & 22.86 & \textbf{12.34} (\texttt{KV-LSD}) & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{\texttt{v4.0} 16-workload single-threaded strictly $O(1)$-space geometric mean vs.\ unmodified Google Highway \texttt{VQSort} across 5 server microarchitectures (Linux Clang 21, 15 seeds).}
+\label{tab:v4_multiarch}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Server CPU Microarchitecture} & \textbf{GeoMean vs.\ Google} & \textbf{Wins vs.\ Intel SIMD} & \textbf{Peak 1T / 4T} \\
+\midrule
+Intel Xeon Platinum 8573C (Emerald Rapids, AVX-512) & \textbf{1.40$\times$ (+40.1\%)} & 14 / 16 & 1.60B/s / 396 ME/s (10M) \\
+Intel Xeon 6975P-C (Granite Rapids, AVX-512) & \textbf{1.32$\times$ (+32.0\%)} & 15 / 16 & 1.70B/s / 474 ME/s (10M) \\
+AMD EPYC 9V45 (Zen 5 Turin, True 512-bit AVX-512) & \textbf{1.25$\times$ (+25.0\%)} & \textbf{16 / 16} & \textbf{3.21B/s} / \textbf{688 ME/s} (10M) \\
+AMD EPYC 9V74 (Zen 4, AVX-512) & \textbf{1.41$\times$ (+41.2\%)} & \textbf{16 / 16} & 1.48B/s / 2.13B/s (4T) \\
+AMD EPYC 7763 (Zen 3, AVX2) & \textbf{1.54$\times$ (+54.0\%)} & 11 / 16 & 1.36B/s (6/6 64b sweep!) \\
 \bottomrule
 \end{tabular}
 \end{table}

@@ -8,7 +8,7 @@ authors:
 repository-code: "https://github.com/Fazzbro/sorting-singularity"
 url: "https://github.com/Fazzbro/sorting-singularity"
 license: Apache-2.0
-version: "3.0.0"
+version: "4.0.0"
 date-released: "2026-12-25"
 keywords:
   - sorting
