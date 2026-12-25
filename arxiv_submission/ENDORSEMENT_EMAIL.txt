@@ -1,0 +1,23 @@
+Subject: Request for arXiv cs.DS Endorsement — Undergraduate Research Preprint on BMI2/SIMD Sorting (PextRadix)
+
+Dear Professor [Last Name],
+
+I am a first-year undergraduate student at NSS College of Engineering, Palakkad (affiliated to Kerala Technological University). Over my first semester, I have been working on an algorithm engineering research project on high-throughput in-memory sorting for scattered-entropy 64-bit keys (such as 3D Morton Z-order codes, composite SQL keys, and Snowflake IDs) using x86-64 BMI2 PEXT/PDEP and register-resident AVX-512/AVX2 partitioning.
+
+I have prepared a complete preprint manuscript ("PextRadix and Singularity-VQ: Hardware-Compressed Active-Bit Radix and Register-Resident Vectorized Sorting in Strictly O(1) Space") along with an open-source Apache-2.0 C++20 repository, formal correctness proofs, ASan/UBSan/TSan/CodeQL CI verification, and reproducible 15-seed benchmarks against Google Highway VQSort, Intel x86-simd-sort, IPS4o, and ska_sort across five x86-64 server microarchitectures.
+
+- Preprint PDF: Attached (pextradix.pdf)
+- GitHub Repository (v4.0.0): https://github.com/Fazzbro/sorting-singularity
+
+As this is my first submission to arXiv cs.DS, I need an endorsement from an established cs.DS author. If you find the work appropriate for cs.DS, I would be deeply grateful if you could endorse my submission using arXiv code [YOUR-6-CHAR-CODE] at:
+https://arxiv.org/auth/endorse?x=[YOUR-6-CHAR-CODE]
+
+I would also welcome any critical feedback or suggestions to improve the paper before submission.
+
+Thank you very much for your time and consideration.
+
+Best regards,
+Muhammad Faez
+First-Year Undergraduate, NSS College of Engineering, Palakkad (KTU)
+Email: 26b117@nssce.ac.in
+GitHub: https://github.com/Fazzbro/sorting-singularity

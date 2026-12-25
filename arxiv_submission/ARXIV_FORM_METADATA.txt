@@ -1,0 +1,41 @@
+================================================================================
+  COPY-PASTE METADATA FOR arXiv.org SUBMISSION FORM
+================================================================================
+
+PRIMARY CATEGORY:
+cs.DS (Data Structures and Algorithms)
+
+CROSS-LIST CATEGORY:
+cs.PF (Performance)
+
+RECOMMENDED LICENSE:
+CC BY 4.0 (Creative Commons Attribution 4.0 International)
+
+--------------------------------------------------------------------------------
+TITLE (copy exact single line):
+--------------------------------------------------------------------------------
+PextRadix and Singularity-VQ: Hardware-Compressed Active-Bit Radix and Register-Resident Vectorized Sorting in Strictly O(1) Space
+
+--------------------------------------------------------------------------------
+AUTHORS (copy exact line):
+--------------------------------------------------------------------------------
+Muhammad Faez
+
+--------------------------------------------------------------------------------
+ABSTRACT (macro-free, ready to paste directly into arXiv web form):
+--------------------------------------------------------------------------------
+High-throughput in-memory sorting on modern x86-64 processors is dominated by two largely separate algorithmic families: vectorized comparison sorters (notably Google Highway's VQSort and Intel's x86-simd-sort) and byte-aligned in-place distribution sorters (IPS4o, IPS2Ra, and ska_sort). Yet a pervasive class of production 64-bit workloads--including 3D Morton Z-order spatial indices, multi-column analytical SQL keys, distributed Snowflake identifiers, and quantized telemetry streams--carries low effective active-bit cardinality k = popcnt(Delta) << 64 scattered across non-contiguous bit positions. Conventional byte-aligned radix sorters cannot bypass interior invariant bit gaps without executing up to ceil(w/8) = 8 passes or deep recursion, while comparison sorters remain lower-bounded by \Omega(n \log n) comparisons regardless of key entropy.
+
+We present PextRadix and its unified hybrid companion Singularity-VQ v4.0, a strictly O(1)-auxiliary-space sorting architecture engineered for modern x86-64 microarchitectures. First, we formalize and prove the Generalized PEXT Active-Bit Decomposition Theorem, showing that hardware BMI2 PEXT/PDEP instructions compress any arbitrary active-bit support Delta of cardinality k into d = ceil(k/r) strictly order-preserving radix passes independent of bit contiguity. Second, we introduce Speculatively Fused Probe+Histogram execution and L1-Resident O(1)-Scratch Micro-LSD Leaf Completion, extending single-global-pass strictly O(1)-space sorting up to k <= 24 scattered bits while eliminating sparse histogram scans. Third, for dense keys (k > 24) and floating-point workloads, we engineer Singularity-VQ v4.0: a register-resident, zero-memcpy 512-bit AVX-512/AVX2 vectorized Quicksort featuring runtime Intel/AMD CPUID compress-store dispatch, fused _mm512_mask_max_* sorting networks (-25% vector operations), Green's 8x16 column-sort leaves, 8-bank odd-stride L1D counting, and a native zero-bijection 512-bit IEEE-754 float engine.
+
+Evaluated with 15 independent random seeds across five x86-64 server microarchitectures (Intel Granite Rapids, Intel Emerald Rapids, AMD Zen 5 Turin, AMD Zen 4, and AMD Zen 3) against unmodified, SHA-pinned upstream Google Highway VQSort, Intel x86-simd-sort, IPS4o, and ska_sort, our strictly O(1)-space single-threaded engine achieves 1.25x--1.64x faster 16-workload geometric mean than Google VQSort on every tested microarchitecture, sweeps Intel x86-simd-sort on 16/16 (100%) of workloads across all four AVX-512 servers, achieves a 7/7 64-bit clean sweep including dense 64-bit random keys on AMD Zen 3 AVX2 (and a 1.3% overlapping-CI tie on dense 64-bit on Granite Rapids AVX-512), reaches 3.21 billion keys/s single-threaded on Zen 5, and delivers up to 6.65x over Google VQSort and 34.4x over ska_sort. All builds are verified with zero errors under ASan, UBSan, TSan, CodeQL, and exhaustive differential fuzzing.
+
+--------------------------------------------------------------------------------
+COMMENTS (exact compiled count):
+--------------------------------------------------------------------------------
+15 pages, 2 figures, 5 tables, 2 algorithms. Source code, SHA-pinned SOTA baselines, sanitizer CI suites, and raw benchmark logs openly available under Apache-2.0 at https://github.com/Fazzbro/sorting-singularity (release v4.0.0).
+
+--------------------------------------------------------------------------------
+ACM CLASS (optional):
+--------------------------------------------------------------------------------
+F.2.2; E.1; D.4.8
