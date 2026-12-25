@@ -265,8 +265,8 @@ static void test_parallel_pext() {
 static void test_singularity_vq_duplicates_and_skew() {
     std::mt19937_64 rng(0xD00D12345678ULL);
 
-    // Exhaustive small-network boundary verification (covers 16/32/64/128/256 ZMM & YMM leaves!)
-    for (size_t n = 0; n <= 265; ++n) {
+    // Exhaustive small-network boundary verification (covers 16/32/64/128/256/512 ZMM & YMM leaves!)
+    for (size_t n = 0; n <= 520; ++n) {
         std::vector<int32_t> v32(n);
         std::vector<int64_t> v64(n);
         for (size_t i = 0; i < n; ++i) {
