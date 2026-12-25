@@ -9,14 +9,14 @@
 %       Optional: add your ORCID iD (https://orcid.org/register) below once created.
 % ============================================================================
 
-\documentclass[11pt,letterpaper]{article}
+\documentclass[10pt,letterpaper]{article}
 
 % --- Core arXiv-safe packages ---
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage{microtype}
-\usepackage[margin=1in]{geometry}
+\usepackage[margin=0.9in]{geometry}
 
 \usepackage{amsmath,amssymb,amsthm,mathtools}
 \usepackage{booktabs}
@@ -28,6 +28,7 @@
 \usepackage{fancyhdr}
 \usepackage{caption}
 \usepackage{subcaption}
+\usepackage[section]{placeins}
 
 \usepackage{algorithm}
 \usepackage{algpseudocode}
@@ -91,23 +92,25 @@
 
 % ============================================================================
 \begin{document}
+\thispagestyle{plain}
 
 % --- Classic arXiv-style ruled title banner ---
 \begin{center}
-  \rule{\linewidth}{1.5pt}\\[0.6em]
-  {\LARGE\bfseries PextRadix and Singularity-VQ: Hardware-Compressed Active-Bit Radix\\[0.2em]
-  and Register-Resident Vectorized Sorting in Strictly $O(1)$ Space}\\[0.5em]
-  \rule{\linewidth}{0.75pt}\\[1.1em]
+  \rule{\linewidth}{1.5pt}\\[0.55em]
+  {\LARGE\bfseries PextRadix and Singularity-VQ: Hardware-Compressed Active-Bit Radix\\[0.18em]
+  and Register-Resident Vectorized Sorting in Strictly $O(1)$ Space}\\[0.45em]
+  \rule{\linewidth}{0.75pt}\\[0.9em]
 
-  {\large\bfseries Muhammad Faez\thanks{GitHub: \texttt{Fazzbro}. Code, pinned SOTA baselines, CI verification suites, and full raw logs are archived under the Apache-2.0 license at \url{https://github.com/Fazzbro/sorting-singularity} (release tag \texttt{v4.0.0}).}}\\[0.35em]
+  {\large\bfseries Muhammad Faez\textsuperscript{1}}\\[0.3em]
   {\normalsize NSS College of Engineering (Nair Service Society), Palakkad}\\
-  {\normalsize Affiliated to Kerala Technological University, Kerala, India}\\[0.2em]
-  {\small Anamangad, Malappuram, Kerala, India \quad $\cdot$ \quad \texttt{26b117@nssce.ac.in}}\\[0.7em]
+  {\normalsize Affiliated to Kerala Technological University, Kerala, India}\\[0.18em]
+  {\small Anamangad, Malappuram, Kerala, India \quad $\cdot$ \quad \texttt{26b117@nssce.ac.in}}\\[0.55em]
   % Optional: append "\quad $\cdot$ \quad ORCID: \texttt{0000-0000-0000-0000}" above after registering at https://orcid.org
   {\small\color{SlateGray} Preprint \quad $\cdot$ \quad December 2026 \quad $\cdot$ \quad Primary: \texttt{cs.DS} (Data Structures and Algorithms); Cross-list: \texttt{cs.PF}}
 \end{center}
+\footnotetext[1]{GitHub: \texttt{Fazzbro}. Code, pinned SOTA baselines, CI verification suites, and full raw logs are archived under the Apache-2.0 license at \url{https://github.com/Fazzbro/sorting-singularity} (release tag \texttt{v4.0.0}).}
 
-\vspace{0.6em}
+\vspace{0.35em}
 
 \begin{abstract}
 High-throughput in-memory sorting on modern x86-64 processors is dominated by two largely separate algorithmic families: vectorized comparison sorters (notably Google Highway's \vqsort{} and Intel's \xsimd{}) and byte-aligned in-place distribution sorters (\ipsfo{}, \ipsra{}, and \skasort{}). Yet a pervasive class of production 64-bit workloads---including 3D Morton Z-order spatial indices, multi-column analytical SQL keys, distributed Snowflake identifiers, and quantized telemetry streams---carries low effective active-bit cardinality $k = \popcnt(\Delta) \ll 64$ \emph{scattered across non-contiguous bit positions}. Conventional byte-aligned radix sorters cannot bypass interior invariant bit gaps without executing up to $\lceil w/8 \rceil = 8$ passes or deep recursion, while comparison sorters remain lower-bounded by $\Omega(n \log n)$ comparisons regardless of key entropy.
@@ -260,11 +263,11 @@ For $v \ge +0.0$ (sign bit $0$), $\ashr(v, w-1) = 0$ so $f(v) = v$, preserving I
 Combining Theorems~\ref{thm:pext}--\ref{thm:ieee} with Musser's introspective heap fallback (triggered after $\lfloor \log_2 n \rfloor + 1$ unbalanced partitions) yields the asymptotic guarantees summarized in Table~\ref{tab:complexity}. In particular, both \pextradix{} ($O(1)$ mode) and \singvq{} execute in \textbf{worst-case $O(n \log n)$ time} and \textbf{strictly $O(1)$ auxiliary heap space} (bounded stack recursion $O(\log n)$ plus fixed-size thread-local L1/L2 scratch buffers independent of $n$).
 \end{corollary}
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
 \caption{Proven asymptotic time, auxiliary space, and stability guarantees of the \singsort{} v4.0 engines.}
 \label{tab:complexity}
-\small
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}lcccc@{}}
 \toprule
 \textbf{Engine} & \textbf{Best-Case} & \textbf{Average-Case} & \textbf{Worst-Case} & \textbf{Aux.\ Space / Stable} \\
@@ -274,59 +277,63 @@ Combining Theorems~\ref{thm:pext}--\ref{thm:ieee} with Musser's introspective he
 \texttt{PextRadix-LSD} (Stable) & $\Theta(n)$ & $\Theta(n \lceil k/r \rceil)$ & $O(n \lceil w/r \rceil)$ & $O(n)$ buffer / \textbf{Yes} \\
 \texttt{Singularity-PAR4} (4T) & $\Theta(n)$ & $\Theta(\frac{n \log n}{P} + \frac{n}{B})$ & $O(n \log n)$ & Strictly $O(1)$ / No \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 % ============================================================================
-\section{Algorithmic Architecture: \pextradix{} and \singvq{} v4.0}
+\section{Algorithmic Architecture: \texorpdfstring{\pextradix{}}{PextRadix} and \texorpdfstring{\singvq{}}{Singularity-VQ} v4.0}
 \label{sec:arch}
 
 Figure~\ref{fig:arch} illustrates the unified entropy-aware routing architecture of \singsort{} v4.0. Rather than relying on a single rigid pass structure, the router classifies every input in $O(1)$ or a single fused streaming pass and dispatches it to the asymptotically and microarchitecturally optimal engine.
 
-\begin{figure}[t]
+\begin{figure}[htbp]
 \centering
+\resizebox{\linewidth}{!}{%
 \begin{tikzpicture}[
-  node distance=6mm and 7mm,
+  node distance=8mm and 14mm,
   box/.style={rectangle, rounded corners=3pt, draw=NavyBlue!85, fill=SoftBg,
-              thick, align=center, font=\footnotesize, minimum height=9mm, inner sep=4pt},
+              thick, align=center, font=\footnotesize, minimum height=10mm, inner sep=5pt},
   decision/.style={rectangle, rounded corners=3pt, draw=AccentTeal!90, fill=AccentTeal!8,
-                   thick, align=center, font=\footnotesize\bfseries, minimum height=8mm, inner sep=4pt},
+                   thick, align=center, font=\footnotesize\bfseries, minimum height=9mm, inner sep=5pt},
   leaf/.style={rectangle, rounded corners=3pt, draw=AccentAmber!90, fill=AccentAmber!10,
-               thick, align=center, font=\footnotesize, minimum height=9mm, inner sep=4pt},
-  arr/.style={-{Latex[length=2.2mm]}, thick, draw=SlateGray}
+               thick, align=center, font=\footnotesize, minimum height=10mm, inner sep=5pt},
+  arr/.style={-{Latex[length=2.2mm]}, thick, draw=SlateGray},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=1.5pt}
 ]
-  \node[box, minimum width=4.6cm] (input) {\textbf{Input Array} $A[0 \dots n-1]$\\(\texttt{i32}, \texttt{i64}, \texttt{u32}, \texttt{u64}, \texttt{float}, \texttt{double})};
+  \node[box, minimum width=5.0cm] (input) {\textbf{Input Array} $A[0 \dots n-1]$\\(\texttt{i32}, \texttt{i64}, \texttt{u32}, \texttt{u64}, \texttt{float}, \texttt{double})};
 
-  \node[decision, below=6mm of input, minimum width=5.6cm] (guard)
+  \node[decision, below=7mm of input, minimum width=6.2cm] (guard)
     {$O(1)$ Adaptive Order Guard (31 Strided Pairs)\\+ Runtime \texttt{CPUID} Dispatch (AVX-512 / AVX2 / Fast BMI2)};
 
-  \node[leaf, left=9mm of guard, minimum width=3.4cm] (runs)
+  \node[leaf, left=22mm of guard, minimum width=3.6cm] (runs)
     {\textbf{Linear-Time Path}\\Sorted / Reversed /\\Budgeted Insertion /\\AVX2 Bitonic Merge};
 
-  \node[decision, below=7mm of guard, minimum width=6.2cm] (probe)
+  \node[decision, below=9mm of guard, minimum width=6.6cm] (probe)
     {Speculative 512-Key Sample $\hat{\Delta}$ + Fused Single-Pass\\Exact $(\min,\max,\Delta)$ \& Pass-1 Histogram};
 
-  \node[box, below left=8mm and -16mm of probe, minimum width=3.8cm] (fast1)
-    {\textbf{1-Pass Fast Path}\\Span $< 2048$ (8-Bank L1D)\\or $k \le 12$ (\texttt{PEXT}/\texttt{PDEP})};
-
-  \node[box, below=8mm of probe, minimum width=4.1cm] (pextmsd)
+  \node[box, below=10mm of probe, minimum width=4.3cm] (pextmsd)
     {\textbf{\pextradix{} ($13 \le k \le 24$)}\\8-Bit \texttt{PEXT-MSD} 64B Blocks\\+ L1 Micro-LSD ($k_{\mathrm{rem}} \le 16$)};
 
-  \node[box, below right=8mm and -16mm of probe, minimum width=3.9cm] (singvq)
+  \node[box, left=8mm of pextmsd, minimum width=4.0cm] (fast1)
+    {\textbf{1-Pass Fast Path}\\Span $< 2048$ (8-Bank L1D)\\or $k \le 12$ (\texttt{PEXT}/\texttt{PDEP})};
+
+  \node[box, right=8mm of pextmsd, minimum width=4.1cm] (singvq)
     {\textbf{\singvq{} v4.0 ($k > 24$)}\\Register-Resident ZMM/YMM\\Zero-\texttt{memcpy} Partitioner};
 
-  \node[leaf, below=7mm of singvq, minimum width=3.9cm] (leaves)
+  \node[leaf, below=10mm of singvq, minimum width=4.1cm] (leaves)
     {\textbf{Zero-Spill Vector Leaves}\\Fused \texttt{vpmaxsd} Bitonic\\+ Green's $8{\times}16$ Column-Sort};
 
   \draw[arr] (input) -- (guard);
-  \draw[arr] (guard) -- node[above, font=\scriptsize]{Ordered / $\le 32$ runs} (runs);
-  \draw[arr] (guard) -- node[right, font=\scriptsize]{General input} (probe);
-  \draw[arr] (probe) -- (fast1);
-  \draw[arr] (probe) -- (pextmsd);
-  \draw[arr] (probe) -- (singvq);
+  \draw[arr] (guard) -- node[above=2pt, lbl]{Ordered / $\le 32$ runs} (runs);
+  \draw[arr] (guard) -- node[right=2pt, lbl]{General input} (probe);
+  \draw[arr] (probe.south) -- ++(0,-4mm) -| (fast1.north);
+  \draw[arr] (probe.south) -- (pextmsd.north);
+  \draw[arr] (probe.south) -- ++(0,-4mm) -| (singvq.north);
   \draw[arr] (singvq) -- (leaves);
-  \draw[arr] (pextmsd.south east) |- node[below, near end, font=\scriptsize]{Small buckets ($n_b \le 256$)} (leaves.west);
-\end{tikzpicture}
+  \draw[arr] (pextmsd.south) |- node[pos=0.72, below=2pt, lbl]{Small buckets ($n_b \le 256$)} (leaves.west);
+\end{tikzpicture}%
+}
 \caption{Unified entropy-aware dispatch architecture of \pextradix{} and \singvq{} v4.0. All primary paths execute in strictly $O(1)$ auxiliary space with worst-case $O(n \log n)$ fallback.}
 \label{fig:arch}
 \end{figure}
@@ -354,9 +361,10 @@ A naive single-pass \texttt{uint16\_t} counting leaf (Lemma~\ref{lem:u16}) for $
 \end{itemize}
 This extends single-global-RAM-scatter strictly $O(1)$-space sorting from $k \le 21$ to $k \le 24$ and eliminates up to 34\% of latency on 1M 21-bit and 24-bit 3D Morton codes. For larger buckets ($8{,}192 < n_b \le 65{,}535$, e.g., $N = 10^7$ Morton codes), \pextradix{} uses single-instruction AVX-512BW \texttt{\_mm512\_cmpneq\_epi16\_mask} to skip 32 empty histogram bins per cycle and ZMM 64-byte fills. Similarly, for 32-bit arrays with $n \le 8{,}192$ and $k \le 24$, we apply a branchless 2-pass 12+12-bit L1/L2 Micro-LSD (\texttt{micro\_lsd2\_12bit\_i32}).
 
-\begin{algorithm}[t]
+\begin{algorithm}[htbp]
 \caption{\texttt{PextRadix-InPlace-O1}$(A, n)$ --- Strictly $O(1)$-Space Scattered-Entropy 64-Bit Sort}
 \label{alg:pext}
+\footnotesize
 \begin{algorithmic}[1]
 \Require Array $A[0 \dots n-1]$ of 64-bit signed keys; fast hardware BMI2 verified via \texttt{CPUID}.
 \If{$n \le 256$} \Return \Call{SingularityVQ-Leaf}{$A, n$} \EndIf
@@ -402,17 +410,18 @@ Achieving top performance simultaneously across Intel Emerald Rapids, Intel Gran
 \paragraph{1. Runtime \texttt{CPUID} Microarchitecture Dispatch.}
 Before invoking BMI2 or AVX-512 kernels, \texttt{cpu\_dispatch.hpp} queries \texttt{CPUID} and OS \texttt{XGETBV} (\texttt{XCR0}) to validate AVX2, AVX-512F/BW/VL, and \emph{fast hardware BMI2}. Crucially, AMD Family \texttt{0x17} (Zen~1/Zen~2), where \texttt{PEXT}/\texttt{PDEP} execute in 18-cycle microcode, is explicitly excluded from BMI2 fast paths and routed cleanly to AVX2 comparison/counting kernels. Furthermore, Intel and AMD exhibit opposite performance profiles for 512-bit compress-store instructions:
 \begin{itemize}
-  \item On \textbf{Intel Xeon} (Ice Lake, Emerald Rapids, Granite Rapids), memory-destination \texttt{\_mm512\_mask\_compressstoreu\_epi32/64} executes efficiently with dual-store throughput.
-  \item On \textbf{AMD Zen~4 and Zen~5}, memory-destination \texttt{vpcompressstore} suffers severe microcode penalties, whereas register-to-register \texttt{\_mm512\_maskz\_compress\_epi32/64} followed by unaligned \texttt{\_mm512\_storeu\_si512} runs at full 512-bit vector throughput.
+  \item On \textbf{Intel Xeon} (Ice Lake, Emerald Rapids, Granite Rapids), memory-destination \texttt{\_mm512\_mask\_compressstoreu\_epi32} (and \texttt{\_epi64}) executes efficiently with dual-store throughput.
+  \item On \textbf{AMD Zen~4 and Zen~5}, memory-destination \texttt{vpcompressstore} suffers severe microcode penalties, whereas register-to-register \texttt{\_mm512\_maskz\_compress\_epi32} (or \texttt{\_epi64}) followed by unaligned \texttt{\_mm512\_storeu\_si512} runs at full 512-bit vector throughput.
 \end{itemize}
 A single runtime \texttt{CPUID} vendor flag selects the optimal code path automatically at zero hot-loop cost.
 
 \paragraph{2. Register-Resident Zero-\texttt{memcpy} ZMM Partitioners.}
 Early AVX-512 partition prototypes staged left/right boundary blocks and loop tails via stack arrays (\texttt{edge[]}, \texttt{r\_buf[]}, \texttt{bbuf[]}), inducing 15-cycle store-to-load forwarding stalls and \texttt{memcpy} overhead on every recursive partition call. In \singvq{} v4.0 (Algorithm~\ref{alg:zmm}), all 8 edge vectors ($e_0 \dots e_7$) and up to 4 masked tail vectors ($t_0 \dots t_3$) reside strictly inside AVX-512's 32 architectural ZMM registers, paired with a zero-branch masked ZMM tail drain that eliminates the $\sim 480$-cycle scalar-tail branch-misprediction cliff.
 
-\begin{algorithm}[t]
+\begin{algorithm}[htbp]
 \caption{\texttt{PartitionZMM-RegisterResident}$(A, n, p)$ --- Zero-\texttt{memcpy} 512-Bit Partitioner}
 \label{alg:zmm}
+\footnotesize
 \begin{algorithmic}[1]
 \Require $A[0 \dots n-1]$ (\texttt{int32\_t}, $n \ge 128$), pivot $p$, vendor flag \texttt{is\_intel}.
 \State $v_p \gets \texttt{\_mm512\_set1\_epi32}(p)$
@@ -481,11 +490,12 @@ Before benchmarking, release \texttt{v4.0.0} passed all 5 CTest suites (\texttt{
 
 Table~\ref{tab:multiarch} and Figure~\ref{fig:geomean} summarize the end-to-end 16-workload strictly $O(1)$-space single-threaded performance of \singsort{} v4.0 across all five server microarchitectures (with exact release/commit provenance reported per cloud runner). On \textbf{every single CPU tested}, our unified $O(1)$-space single-threaded engine achieves the fastest overall 16-workload geometric mean, beating unmodified Google Highway \vqsort{} by \textbf{1.25$\times$ to 1.64$\times$ (+25.0\% to +64.2\%)} and achieving a \textbf{16/16 (100\%) clean sweep} over Intel \xsimd{} on all four AVX-512 servers (both Intel Xeon generations and both AMD Zen~4/5 generations).
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
 \caption{\singsort{} v4.0 cross-architecture summary (strictly $O(1)$ space, 1T, 16-workload geometric mean vs.\ unmodified Google Highway \vqsort{}, Linux Clang~21, 15 seeds). Four of five server architectures execute the exact final tagged \texttt{v4.0.0} engine; Zen~5 reflects \texttt{v4.7} prior to final register-resident ZMM tuning due to random cloud runner assignment.}
 \label{tab:multiarch}
-\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}lcccc@{}}
 \toprule
 \textbf{Server CPU Microarchitecture} & \textbf{Run ID (Tag)} & \textbf{16-Wl.\ GeoMean vs.\ \vqsort{}} & \textbf{Wins vs.\ \xsimd{}} & \textbf{Peak 1T / 4T (10M)} \\
@@ -496,19 +506,20 @@ AMD EPYC 9V74 (Zen~4, Full AVX-512) & \texttt{\#51766205725} (\texttt{v4.0.0}) &
 AMD EPYC 9V45 (Zen~5 Turin, True 512b) & \texttt{\#51763833273} (\texttt{v4.7}) & \textbf{1.25$\times$ (+25.0\%)} & \textbf{16 / 16} & \textbf{3.21B/s} / \textbf{688 ME/s} \\
 AMD EPYC 7763 (Zen~3, AVX2 + BMI2) & \texttt{\#51771852944} (\texttt{v4.0.0}) & \textbf{1.64$\times$ (+64.2\%)} & 11 / 16 (1.73$\times$) & 1.32B/s / 288 ME/s \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
-\begin{figure}[t]
+\begin{figure}[htbp]
 \centering
 \begin{tikzpicture}
 \begin{axis}[
   ybar=4pt,
-  width=0.92\linewidth,
-  height=5.2cm,
-  bar width=16pt,
-  ylabel={16-Workload GeoMean Speedup vs.\ Google \vqsort{}},
-  ymin=0.9, ymax=1.82,
+  width=0.95\linewidth,
+  height=5.3cm,
+  bar width=18pt,
+  ylabel={16-Wl.\ GeoMean Speedup vs.\ \vqsort{}},
+  ymin=0.85, ymax=1.82,
   ytick={1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7},
   yticklabels={1.0$\times$, 1.1$\times$, 1.2$\times$, 1.3$\times$, 1.4$\times$, 1.5$\times$, 1.6$\times$, 1.7$\times$},
   symbolic x coords={Granite Rapids, Emerald Rapids, Zen 4, Zen 5 Turin, Zen 3 AVX2},
@@ -519,9 +530,10 @@ AMD EPYC 7763 (Zen~3, AVX2 + BMI2) & \texttt{\#51771852944} (\texttt{v4.0.0}) & 
   nodes near coords={\pgfmathprintnumber[fixed,precision=2]{\pgfplotspointmeta}$\times$},
   nodes near coords style={font=\footnotesize\bfseries, above=1pt, color=NavyBlue},
   extra y ticks={1.0},
-  extra y tick style={grid=major, grid style={solid, thick, AccentCrimson!75}},
+  extra y tick style={grid=major, grid style={solid, thick, AccentCrimson!80}},
   extra y tick labels={},
-  enlarge x limits=0.14
+  enlarge x limits=0.14,
+  legend style={at={(0.02,0.96)}, anchor=north west, font=\scriptsize, draw=gray!50, fill=white}
 ]
   \addplot[fill=NavyBlue!80, draw=NavyBlue] coordinates {
     (Granite Rapids, 1.41)
@@ -530,7 +542,9 @@ AMD EPYC 7763 (Zen~3, AVX2 + BMI2) & \texttt{\#51771852944} (\texttt{v4.0.0}) & 
     (Zen 5 Turin, 1.25)
     (Zen 3 AVX2, 1.64)
   };
-  \node[anchor=south east, font=\scriptsize\color{AccentCrimson}] at (axis cs:Zen 3 AVX2,1.01) {Google Highway \vqsort{} baseline ($1.00\times$)};
+  \addlegendentry{\singsort{} v4.0 (1T, $O(1)$)}
+  \addlegendimage{line legend, thick, AccentCrimson!80}
+  \addlegendentry{Google Highway \vqsort{} baseline ($1.00\times$)}
 \end{axis}
 \end{tikzpicture}
 \caption{Strictly $O(1)$-space single-threaded 16-workload geometric mean speedup of \singsort{} v4.0 over unmodified Google Highway \vqsort{} across all five x86-64 server microarchitectures (Linux Clang~21, 15 seeds).}
@@ -546,11 +560,12 @@ Table~\ref{tab:emerald} reports the complete 16-workload breakdown from a single
   \item \textbf{Massive Adaptive and Small-Domain Gains:} On \texttt{nearly\_sorted} (0.81~ms = \textbf{1.23B/s} vs.\ 3.22~ms, \textbf{3.98$\times$}), \texttt{organ\_pipe} (1.04~ms vs.\ 3.27~ms, \textbf{3.14$\times$}), \texttt{small\_domain} (0.63~ms = \textbf{1.60B/s} vs.\ 1.53~ms, \textbf{2.43$\times$}), and \texttt{heldout\_sparse\_bits} (0.67~ms = \textbf{1.49B/s} vs.\ 1.18~ms, \textbf{1.76$\times$}), our adaptive and 8-bank L1D paths outpace all comparison sorters by wide non-overlapping margins.
 \end{enumerate}
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
 \caption{Full 16-workload head-to-head median latency (ms) on Intel Xeon 6973P-C (Granite Rapids, AVX-512, Linux Clang~21, 15 seeds, exact \texttt{v4.0.0} Run \texttt{\#51767405844}). Bold marks fastest 1T strictly $O(1)$-space engine per workload.}
 \label{tab:emerald}
-\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
 \textbf{Workload ($N$, Type)} & \textbf{\texttt{std::sort}} & \textbf{\ipsfo{}} & \textbf{\skasort{}} & \textbf{Intel SIMD} & \textbf{Google \vqsort{}} & \textbf{Ours 1T $O(1)$} & \textbf{vs.\ \vqsort{}} \\
@@ -577,18 +592,20 @@ Table~\ref{tab:emerald} reports the complete 16-workload breakdown from a single
 \multicolumn{6}{l}{\textbf{16-Workload Geometric Mean (Strictly $O(1)$ Space, 1T)}} & \multicolumn{2}{r}{\textbf{1.41$\times$ vs.\ \vqsort{}}} \\
 \multicolumn{6}{l}{\textit{Parallel 4T $O(1)$ (\texttt{10M random\_full32} / \texttt{10M morton\_3d\_21bit})}} & \multicolumn{2}{r}{\textit{24.50 ms (408 ME/s) / 41.49 ms}} \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \subsection{7/7 64-Bit Clean Sweep on AVX2 (AMD EPYC 7763 Zen~3, Exact \texttt{v4.0.0})}
 
 On AVX2 servers without AVX-512---still representing a massive installed base of cloud and desktop processors---\pextradix{} + \singvq{} v4.0's architectural advantage is even stronger. Table~\ref{tab:zen3} presents the complete 64-bit evaluation from our exact \texttt{v4.0.0} run on AMD EPYC 7763 (Run \texttt{\#51771852944}). Our strictly $O(1)$-space unified hybrid sweeps \textbf{all 7 out of 7} 64-bit workloads (1M and 10M), \textbf{including dense 64-bit random keys} (\texttt{random\_full64\_dense}: \textbf{9.96~ms} = 100.4~ME/s vs.\ Google \vqsort{} 11.08~ms and Intel \xsimd{} 10.71~ms), thanks to our 7-bit 128-way L1 Micro-MSD and cache-line block-cycle engine. On \texttt{sparse\_telemetry\_12bit}, single-threaded throughput reaches \textbf{1.19 billion keys/s} (\textbf{6.65$\times$} faster than Google \vqsort{} and \textbf{34.4$\times$} faster than \skasort{}), pushing the overall 16-workload geometric mean to \textbf{1.64$\times$ (+64.2\%)} over Google \vqsort{}.
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
 \caption{Complete 64-bit evaluation (median ms, 15 seeds) on AMD EPYC 7763 (Zen~3, AVX2 + Hardware BMI2, Linux Clang~21, exact \texttt{v4.0.0} Run \texttt{\#51771852944}). Strictly $O(1)$-space \singsort{} achieves a \textbf{7/7 clean sweep} across all 1M and 10M 64-bit workloads.}
 \label{tab:zen3}
-\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
 \textbf{64-Bit Workload ($N$)} & \textbf{\ipsfo{}} & \textbf{\skasort{}} & \textbf{Intel AVX2} & \textbf{Google \vqsort{}} & \textbf{Ours 1T $O(1)$} & \textbf{Ours 4T} & \textbf{1T vs.\ \vqsort{}} \\
@@ -602,7 +619,8 @@ On AVX2 servers without AVX-512---still representing a massive installed base of
 \midrule
 \texttt{morton\_3d\_21bit} (10M, 80~MB) & 291.37 & 348.67 & 124.09 & 128.38 & \textbf{77.57} & 40.19 & \textbf{1.66$\times$} \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \subsection{Emerald Rapids, Zen~5 Turin, Zen~4, and Local Workstation (\texttt{v4.0.0}) Highlights}
@@ -615,15 +633,16 @@ Across the remaining three server architectures and our refreshed \texttt{v4.0.0
   \item \textbf{Local Consumer Workstation, 100M Scaling \& (Key, Payload) Structs (AMD Ryzen 5 5500H, Windows MSVC 19.51, exact \texttt{v4.0.0}):} Across our 24-workload comparison suite (14 distributions + 7 scales $10^2 \to 10^8$ + 4 numeric types), \singvq{} achieves a \textbf{24/24 (100\%) clean sweep} with \textbf{2.67$\times$ geometric mean} over the per-workload best of \{\texttt{std::sort}, \texttt{std::stable\_sort}, \texttt{pdqsort}, \texttt{TimSort}\} (4.13$\times$ on 1M \texttt{random\_full32} and \texttt{float}; 950.5~ms 1T and \textbf{496.7~ms} 4T on 100M / 400~MB \texttt{int32\_t}, outperforming 400~MB-RAM \texttt{LSDRadix\_11bit} in strictly $O(1)$ space). Key-aware \texttt{SingularitySort\_KEY} sweeps 14/14 1M distributions over $O(N)$-RAM \texttt{LSDRadix\_11bit} (hitting \textbf{0.551~ms = 1.82B/s} on \texttt{i32\_many\_dups} and \textbf{0.568~ms = 1.76B/s} on \texttt{small\_domain}). On 1M 16-byte (\texttt{int64\_t} key, \texttt{uint64\_t} payload) TPC-H SQL records (\texttt{kv\_sql\_18b\_16B}), stable \texttt{PextRadix\_KV\_LSD} finishes in \textbf{13.34~ms} versus 63.46~ms for \texttt{std::stable\_sort} (\textbf{4.76$\times$ speedup}) and 23.19~ms for in-place KV sort.
 \end{itemize}
 
-\subsection{Ablation Progression (\texttt{v1} $\to$ \texttt{v4.0}) and Negative Results}
+\subsection{Ablation Progression (\texorpdfstring{\texttt{v1} $\to$ \texttt{v4.0}}{v1 to v4.0}) and Negative Results}
 
 Table~\ref{tab:ablation} documents the incremental impact of each major engineering milestone from our initial AVX2 baseline through \texttt{v4.0}, explicitly including three hypotheses that were \emph{tested and reverted} due to measured regressions.
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
 \caption{Ablation progression from initial baseline to \singsort{} v4.0, including negative/reverted experiments.}
 \label{tab:ablation}
-\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}lp{7.3cm}l@{}}
 \toprule
 \textbf{Iteration} & \textbf{Algorithmic / Microarchitectural Change} & \textbf{Measured Impact \& Verdict} \\
@@ -638,7 +657,8 @@ Iter.~8a (v4.2) & AVX2 \texttt{kLeaf=128} network + 4-way edge stack array & Spi
 Iter.~8b (v4.4--4.6) & 1-cycle shuffles + masked ZMM tail + Green's $8{\times}16$ & Granite Rapids CMP 3.04~ms ($+21\%$ vs.\ Intel) (\textbf{Retain}) \\
 Iter.~8c (v4.7--4.9) & Native \texttt{\_\_m512} \texttt{float} + reg-resident ZMM + 8-bank L1D & \textbf{1.25$\times$--1.64$\times$} GeoMean vs.\ \vqsort{} on 5 CPUs (\textbf{Retain}) \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 % ============================================================================
@@ -674,6 +694,7 @@ The author thanks the open-source maintainers of Google Highway, Intel \xsimd{},
 % never listed as co-authors; the human author bears full scientific responsibility):
 During iterative software engineering, benchmarking automation, and manuscript drafting, AI coding and writing assistants were used as engineering productivity tools under the author's continuous direction. The author independently verified all theoretical proofs, benchmark methodologies, sanitizer test runs, and empirical claims reported in this paper and takes full scientific responsibility for its contents.
 
+\FloatBarrier
 \bibliographystyle{plain}
 \bibliography{references}
 
