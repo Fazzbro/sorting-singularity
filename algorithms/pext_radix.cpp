@@ -653,15 +653,15 @@ void pext_msd_inplace_64(T* data, size_t n, const uint64_t* masks, const uint64_
     const uint64_t rem_all = rem_masks[pass_idx];
     const unsigned rem_k = popcnt64(rem_all);
 
-    // 1. L1-resident 1-pass PEXT/PDEP for very narrow rem_k <= 8 (<= 512B histogram, dense vector fills!)
-    if (rem_k <= 8u && n <= 65535u && n >= (size_t(1) << rem_k) / 4u && n >= 128u) {
+    // 1. L1-resident 1-pass PEXT/PDEP for narrow rem_k <= 10 (<= 2 KB histogram, 32-bin AVX-512 mask scan!)
+    if (rem_k <= 10u && n <= 65535u && n >= (size_t(1) << rem_k) / 4u && n >= 128u) {
         const uint64_t fixed = to_ord64(data[0]) & ~rem_all;
         pext_single_pass_u16_64(data, n, rem_all, fixed);
         return;
     }
-    // 2. PextRadix v3.1 L1-Resident Branchless Micro-LSD (rem_k in [9..16], 256 <= n <= 4096):
-    //    Uses 128B..1KB histogram + 2 branchless L1 passes (crushes 18-bit SQL, 21-bit & 24-bit Morton!)
-    if (rem_k >= 9u && rem_k <= 16u && n <= kMicroLsdMaxN && n >= 256u) {
+    // 2. PextRadix v3 L1-Resident Branchless Micro-LSD (rem_k in [11..16], 256 <= n <= 4096):
+    //    Replaces 8-16 KB sparse memset+scan with <=1 KB histogram + 2 L1 passes (crushes 21-24 bit Morton!)
+    if (rem_k >= 11u && rem_k <= 16u && n <= kMicroLsdMaxN && n >= 256u) {
         pext_micro_lsd_2pass_64(data, n, rem_all, rem_k);
         return;
     }

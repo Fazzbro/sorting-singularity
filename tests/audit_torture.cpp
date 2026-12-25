@@ -134,7 +134,6 @@ int main() {
         for (size_t big_sz : {size_t(65535), size_t(65536), size_t(65537)}) {
             std::vector<int64_t> u16_test;
             u16_test.reserve(big_sz + 30000);
-            constexpr uint64_t kMask21 = 0x1010101010107777ULL; // 21 scattered bits? Let's construct exact 21 bits!
             uint64_t mask21 = 0;
             for (int bit = 0; bit < 21; ++bit) mask21 |= (1ULL << (bit * 3));
             // Bucket 0 (top 8 of 21 bits = 0): big_sz elements with 13 remaining active bits!
@@ -220,11 +219,10 @@ int main() {
         auto check_f = [&](const char* name, auto fn) {
             auto got = vf;
             fn(got.data(), got.size());
-            size_t nans = 0, neg_zeros = 0, orig_neg_zeros = 0;
+            size_t neg_zeros = 0, orig_neg_zeros = 0;
             std::vector<float> exp;
             for (float x : vf) {
-                if (std::isnan(x)) ++nans;
-                else {
+                if (!std::isnan(x)) {
                     exp.push_back(x);
                     uint32_t bits; std::memcpy(&bits, &x, 4);
                     if (bits == 0x80000000u) ++orig_neg_zeros;

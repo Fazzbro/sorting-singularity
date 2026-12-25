@@ -52,11 +52,9 @@ void check_float_with_nans(const std::string& label, const std::vector<FloatT>& 
         ++g_failures;
         return;
     }
-    size_t orig_nans = 0;
     std::vector<FloatT> expected_valid;
     for (FloatT x : orig) {
-        if (std::isnan(x)) ++orig_nans;
-        else expected_valid.push_back(x);
+        if (!std::isnan(x)) expected_valid.push_back(x);
     }
     std::sort(expected_valid.begin(), expected_valid.end());
 
