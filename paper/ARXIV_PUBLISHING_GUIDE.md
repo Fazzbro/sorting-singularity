@@ -12,15 +12,13 @@ This guide walks you step by step—from preparing your real author identity and
 
 arXiv is a moderated scientific archive with strict authorship and transparency rules. Before compiling your final PDF, edit lines **76–82** and **468–476** of `paper/pextradix.tex`:
 
-### 1.1 Real Author Name & Affiliation
-arXiv **requires your real name** (not a pseudonym or GitHub username alone). Replace the placeholders in `paper/pextradix.tex`:
-- `[Your Full Name]` $\to$ Your real academic/legal name (e.g., `First Last`)
-- `[Department of Computer Science], [Your University]` $\to$ Your actual college/university and department (first-year undergraduate students are 100% allowed to list their university affiliation!)
-- `[City, Country]` $\to$ Your university's city and country
-- `[your.email@university.edu]` $\to$ Preferably your **`.edu` / official university email** (this also helps significantly with arXiv's endorsement & moderation trust checks!)
-- `[0000-0000-0000-0000]` $\to$ Your free **[ORCID iD](https://orcid.org/register)** (takes 2 minutes to create; permanently links your publications across your entire career)
-
-Also update `CITATION.cff` at the repo root with your real `family-names`, `given-names`, `affiliation`, and `orcid` so GitHub's *"Cite this repository"* button matches your arXiv paper identically.
+### 1.1 Real Author Name & Affiliation (Already Pre-Filled!)
+arXiv **requires your real name** (not a pseudonym or GitHub username alone). Your details are already populated in `paper/pextradix.tex` and `CITATION.cff`:
+- **Author:** `Muhammad Faez`
+- **Institution:** `NSS College of Engineering (Nair Service Society), Palakkad` — `Affiliated to Kerala Technological University, Kerala, India`
+- **Location:** `Anamangad, Malappuram, Kerala, India`
+- **Email:** `26b177@gmail.com` *(Tip: if NSSCE provides an official `@nssce.ac.in` email, adding/verifying it on your arXiv account helps with endorsement & moderation trust checks.)*
+- **Optional ORCID:** Create a free **[ORCID iD](https://orcid.org/register)** (takes 2 minutes) and add it to `paper/pextradix.tex` and `CITATION.cff` to permanently link all your future research papers.
 
 ### 1.2 Authorship Credit & arXiv's Official Policy on Generative AI Tools
 - **Human Authorship Only:** Under arXiv's official authorship policy, **generative AI tools cannot be listed as co-authors** because AI tools cannot take legal or scientific responsibility for a paper.
@@ -90,7 +88,7 @@ An endorser for `cs.DS` is simply any researcher who has authored papers in `cs.
 >
 > Dear Professor [Last Name],
 >
-> I am a first-year undergraduate student in [Department] at [Your University]. Over the past semester, I have been working on an algorithm engineering research project on high-throughput in-memory sorting for scattered-entropy 64-bit keys (such as 3D Morton Z-order codes, composite SQL keys, and Snowflake IDs) using x86-64 BMI2 `PEXT`/`PDEP` and register-resident AVX-512/AVX2 partitioning.
+> I am a first-year undergraduate student at NSS College of Engineering, Palakkad (affiliated to Kerala Technological University). Over my first semester, I have been working on an algorithm engineering research project on high-throughput in-memory sorting for scattered-entropy 64-bit keys (such as 3D Morton Z-order codes, composite SQL keys, and Snowflake IDs) using x86-64 BMI2 `PEXT`/`PDEP` and register-resident AVX-512/AVX2 partitioning.
 >
 > I have prepared a complete preprint manuscript (*"PextRadix and Singularity-VQ: Hardware-Compressed Active-Bit Radix and Register-Resident Vectorized Sorting in Strictly $O(1)$ Space"*) along with an open-source Apache-2.0 C++20 repository, formal correctness proofs, ASan/UBSan/TSan CI verification, and reproducible 15-seed benchmarks against Google Highway `VQSort`, Intel `x86-simd-sort`, `IPS⁴o`, and `ska_sort` across five x86-64 server microarchitectures.
 >
@@ -102,9 +100,9 @@ An endorser for `cs.DS` is simply any researcher who has authored papers in `cs.
 > Thank you very much for your time and consideration.
 >
 > Best regards,  
-> [Your Full Name]  
-> B.S. / B.Tech Student, [Department], [Your University]  
-> ORCID: [Your ORCID] | GitHub: `https://github.com/Fazzbro/sorting-singularity`
+> **Muhammad Faez**  
+> First-Year Undergraduate, NSS College of Engineering, Palakkad (KTU)  
+> Email: `26b177@gmail.com` | GitHub: `https://github.com/Fazzbro/sorting-singularity`
 
 ---
 
@@ -116,7 +114,7 @@ Once endorsed, complete the 5-screen submission flow:
 3. **Process & Preview PDF:** Click **Process Files** and **download and inspect every single page** of the PDF compiled by arXiv's server! Check margins, equations, TikZ Figure 1, PGFPlots Figure 2, tables, and the bibliography.
 4. **Metadata Screen:**
    - **Title:** `PextRadix and Singularity-VQ: Hardware-Compressed Active-Bit Radix and Register-Resident Vectorized Sorting in Strictly O(1) Space` (plain text/LaTeX math, no newlines)
-   - **Authors:** Your real full name (e.g., `First Last`)
+   - **Authors:** `Muhammad Faez`
    - **Abstract:** Paste the clean plain-text/LaTeX abstract from `pextradix.tex` (remove custom macros like `\vqsort{}` and `\pextradix{}` in the web form — write `VQSort`, `PextRadix`, `Singularity-VQ`, `x86-simd-sort`, `IPS4o`, `ska_sort`, `$O(1)$`, `$\Omega(n \log n)$` directly so arXiv's HTML abstract renders cleanly!)
    - **Comments:** `11 pages, 2 figures, 5 tables. Source code, pinned baselines, and CI logs at https://github.com/Fazzbro/sorting-singularity (v4.0.0, Apache-2.0).`
    - **ACM Class (optional):** `F.2.2; E.1; D.4.8`
@@ -140,7 +138,8 @@ Once your paper receives an official identifier (e.g., **`arXiv:2612.XXXXX`**):
 
 ## Pre-Submission Final Checklist
 
-- [ ] Replaced `[Your Full Name]`, university, email, and ORCID in `paper/pextradix.tex` and `CITATION.cff`
+- [x] Filled in real author details (`Muhammad Faez`, NSS College of Engineering, Palakkad / KTU, `26b177@gmail.com`) in `paper/pextradix.tex` and `CITATION.cff`
+- [ ] *(Optional)* Register a free ORCID iD and add it to `paper/pextradix.tex` and `CITATION.cff`
 - [ ] Reviewed every proof (Theorems 3.1–3.5) and confirmed you can explain each step fluently
 - [ ] Compiled cleanly via Overleaf or `pdflatex` + `bibtex` with **0 errors** and **0 `[?]` / `??`**
 - [ ] Visually inspected every page of the rendered PDF (especially Figure 1, Figure 2, and Tables 1–5)

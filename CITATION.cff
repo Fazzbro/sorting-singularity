@@ -3,8 +3,13 @@ title: "PextRadix & Sorting Singularity: Hardware-Compressed Active-Bit Radix So
 message: "If you use PextRadix or Sorting Singularity in academic research, benchmarks, or production software, please cite this repository."
 type: software
 authors:
-  - alias: "Fazzbro"
-    name-particle: ""
+  - family-names: "Faez"
+    given-names: "Muhammad"
+    alias: "Fazzbro"
+    email: "26b177@gmail.com"
+    affiliation: "NSS College of Engineering, Palakkad (Kerala Technological University)"
+    city: "Palakkad"
+    country: "IN"
 repository-code: "https://github.com/Fazzbro/sorting-singularity"
 url: "https://github.com/Fazzbro/sorting-singularity"
 license: Apache-2.0
