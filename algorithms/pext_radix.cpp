@@ -547,7 +547,7 @@ inline void pext_single_pass_u16_64(T* data, size_t n, uint64_t diff, uint64_t f
 // histogram + 2 L1-resident scatter passes using fixed 32 KB O(1) thread_local scratch!
 // Extends single-global-MSD-pass coverage up to k = 24 active bits!
 // -----------------------------------------------------------------------------
-constexpr size_t kMicroLsdMaxN = 4096;
+constexpr size_t kMicroLsdMaxN = 8192;
 
 template <typename T>
 inline void pext_micro_lsd_2pass_64(T* data, size_t n, uint64_t rem_mask, unsigned rem_k) noexcept {

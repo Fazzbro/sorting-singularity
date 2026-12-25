@@ -1910,10 +1910,11 @@ void cmp_i32_loop_impl(int32_t* a, size_t n, int bad_allowed, bool leftmost, int
 }
 
 void cmp_i32_loop(int32_t* a, size_t n, int bad_allowed, bool leftmost) noexcept {
-    alignas(64) int32_t hi_storage[4096 + 16];
 #if defined(__AVX512F__)
+    alignas(64) int32_t hi_storage[8192 + 16];
     cmp_i32_loop_zmm(a, n, bad_allowed, leftmost, hi_storage);
 #else
+    alignas(64) int32_t hi_storage[4096 + 16];
     cmp_i32_loop_impl(a, n, bad_allowed, leftmost, hi_storage + 8);
 #endif
 }
@@ -2051,10 +2052,11 @@ void cmp_i64_loop_impl(int64_t* a, size_t n, int bad_allowed, bool leftmost, int
 }
 
 void cmp_i64_loop(int64_t* a, size_t n, int bad_allowed, bool leftmost) noexcept {
-    alignas(64) int64_t hi_storage[2048 + 8];
 #if defined(__AVX512F__)
+    alignas(64) int64_t hi_storage[4096 + 8];
     cmp_i64_loop_zmm(a, n, bad_allowed, leftmost, hi_storage);
 #else
+    alignas(64) int64_t hi_storage[2048 + 8];
     cmp_i64_loop_impl(a, n, bad_allowed, leftmost, hi_storage + 4);
 #endif
 }
@@ -2175,9 +2177,128 @@ inline void counting_span_sort_i32(int32_t* data, size_t n, int32_t min_val, uin
     }
 }
 
-constexpr size_t kBlockB        = 16;     // 64B cache line
-constexpr size_t kKeyLeafThresh = 16384;  // Where SingularitySort-CMP beats radix!
-constexpr size_t kL3ScratchMax  = 524288; // Fixed O(1) 2 MB L3-resident scratch (0.5% of 400 MB!)
+constexpr size_t kBlockB          = 16;     // 64B cache line (16 x int32_t = 1 ZMM)
+constexpr size_t kKeyLeafThresh   = 16384;  // Where L1/L2 micro-LSD or Singularity-VQ finishes directly!
+constexpr size_t kL3ScratchMax    = 262144; // Fixed O(1) 1 MB L2/L3-resident scratch
+constexpr size_t kBlockB64        = 8;      // 64B cache line (8 x int64_t = 1 ZMM)
+constexpr size_t kKeyLeafThresh64 = 8192;   // Where L1/L2 micro-MSD or Singularity-VQ finishes directly!
+constexpr size_t kL3ScratchMax64  = 131072; // Fixed O(1) 1 MB L2/L3-resident scratch for int64_t
+
+// L1/L2-Resident Branchless 2-Pass 12+12-Bit Micro-LSD (0 memcpy, 0 branches!)
+// Exact whenever all elements share bits 24..31 (i.e. after a pass at shift <= 24) and n <= 16384.
+inline void micro_lsd2_12bit_i32(int32_t* __restrict data, size_t n) noexcept {
+    alignas(64) thread_local int32_t tmp[16384];
+    uint16_t c0[4096] = {}, c1[4096] = {};
+    for (size_t i = 0; i < n; ++i) {
+        const uint32_t u = static_cast<uint32_t>(data[i]);
+        ++c0[u & 0xFFFu];
+        ++c1[(u >> 12) & 0xFFFu];
+    }
+    uint16_t s0 = 0, s1 = 0;
+    for (int b = 0; b < 4096; ++b) {
+        const uint16_t t0 = c0[b]; c0[b] = s0; s0 = static_cast<uint16_t>(s0 + t0);
+        const uint16_t t1 = c1[b]; c1[b] = s1; s1 = static_cast<uint16_t>(s1 + t1);
+    }
+    for (size_t i = 0; i < n; ++i) {
+        const int32_t v = data[i];
+        tmp[c0[static_cast<uint32_t>(v) & 0xFFFu]++] = v;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        const int32_t v = tmp[i];
+        data[c1[(static_cast<uint32_t>(v) >> 12) & 0xFFFu]++] = v;
+    }
+}
+
+// L1/L2-Resident 1-Pass 8-Bit Micro-MSD + Zero-Memcpy SIMD Leaf Sort for int64_t (n <= 8192)
+inline void micro_msd_l1_i64(int64_t* __restrict data, size_t n, int shift, int min_shift) noexcept {
+    alignas(64) thread_local int64_t tmp[8192];
+    uint16_t cnt[256] = {};
+    for (size_t i = 0; i < n; ++i) {
+        ++cnt[(avx2::to_ordered_u64(data[i]) >> shift) & 0xFFu];
+    }
+    uint16_t start[256], pos[256];
+    uint16_t sum = 0;
+    uint16_t max_c = 0;
+    int non_empty = 0;
+    for (int b = 0; b < 256; ++b) {
+        start[b] = sum; pos[b] = sum;
+        sum = static_cast<uint16_t>(sum + cnt[b]);
+        if (cnt[b] > 0) { ++non_empty; if (cnt[b] > max_c) max_c = cnt[b]; }
+    }
+    if (non_empty <= 1) {
+        cmp_i64_loop(data, n, log2_floor(n) + 1, true);
+        return;
+    }
+    if (max_c > (n * 3) / 4) {
+        cmp_i64_loop(data, n, log2_floor(n) + 1, true);
+        return;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        const int64_t v = data[i];
+        tmp[pos[(avx2::to_ordered_u64(v) >> shift) & 0xFFu]++] = v;
+    }
+    if (shift <= min_shift) {
+        std::memcpy(data, tmp, n * sizeof(int64_t));
+        return;
+    }
+    for (int b = 0; b < 256; ++b) {
+        const uint16_t c = cnt[b];
+        if (c == 0) continue;
+        const uint16_t s = start[b];
+        int64_t* dst = data + s;
+        const int64_t* src = tmp + s;
+        if (c == 1) {
+            dst[0] = src[0];
+        } else if (c == 2) {
+            const int64_t a = src[0], d = src[1];
+            dst[0] = (a < d) ? a : d;
+            dst[1] = (a < d) ? d : a;
+#if defined(__AVX512F__)
+        } else if (c <= 8) {
+            const __m512i v_max = _mm512_set1_epi64(INT64_MAX);
+            const __mmask8 m0 = avx512::mask8_for(c, 0);
+            __m512i v0 = avx512::sort8_i64_reg(_mm512_mask_loadu_epi64(v_max, m0, src));
+            _mm512_mask_storeu_epi64(dst, m0, v0);
+        } else if (c <= 16) {
+            const __m512i v_max = _mm512_set1_epi64(INT64_MAX);
+            const __mmask8 m1 = avx512::mask8_for(c, 8);
+            __m512i v0 = avx512::sort8_i64_reg(_mm512_loadu_si512(reinterpret_cast<const void*>(src)));
+            __m512i v1 = avx512::sort8_i64_reg(_mm512_mask_loadu_epi64(v_max, m1, src + 8));
+            avx512::merge16_sorted_i64(v0, v1);
+            _mm512_storeu_si512(reinterpret_cast<void*>(dst), v0);
+            _mm512_mask_storeu_epi64(dst + 8, m1, v1);
+        } else if (c <= 32) {
+            const __m512i v_max = _mm512_set1_epi64(INT64_MAX);
+            const __mmask8 m2 = avx512::mask8_for(c, 16);
+            const __mmask8 m3 = avx512::mask8_for(c, 24);
+            __m512i v0 = avx512::sort8_i64_reg(_mm512_loadu_si512(reinterpret_cast<const void*>(src + 0)));
+            __m512i v1 = avx512::sort8_i64_reg(_mm512_loadu_si512(reinterpret_cast<const void*>(src + 8)));
+            __m512i v2 = avx512::sort8_i64_reg(_mm512_mask_loadu_epi64(v_max, m2, src + 16));
+            __m512i v3 = avx512::sort8_i64_reg(_mm512_mask_loadu_epi64(v_max, m3, src + 24));
+            avx512::merge16_sorted_i64(v0, v1); avx512::merge16_sorted_i64(v2, v3);
+            avx512::merge32_sorted_i64(v0, v1, v2, v3);
+            _mm512_storeu_si512(reinterpret_cast<void*>(dst + 0), v0);
+            _mm512_storeu_si512(reinterpret_cast<void*>(dst + 8), v1);
+            _mm512_mask_storeu_epi64(dst + 16, m2, v2);
+            _mm512_mask_storeu_epi64(dst + 24, m3, v3);
+        } else if (c <= 256) {
+            std::memcpy(dst, src, c * sizeof(int64_t));
+            avx512::sort_small_256_i64_zmm(dst, c);
+        } else {
+            std::memcpy(dst, src, c * sizeof(int64_t));
+            cmp_i64_loop(dst, c, log2_floor(c) + 1, true);
+        }
+#else
+        } else if (c <= 32) {
+            std::memcpy(dst, src, c * sizeof(int64_t));
+            sort_small_32_i64(dst, c);
+        } else {
+            std::memcpy(dst, src, c * sizeof(int64_t));
+            cmp_i64_loop(dst, c, log2_floor(c) + 1, true);
+        }
+#endif
+    }
+}
 
 void l3_buffered_msd_i32(int32_t* data, size_t n, int shift, int min_shift, const size_t* precomputed = nullptr) {
     if (n <= kKeyLeafThresh) {
@@ -2214,13 +2335,11 @@ void l3_buffered_msd_i32(int32_t* data, size_t n, int shift, int min_shift, cons
         if (shift > min_shift) l3_buffered_msd_i32(data, n, std::max(min_shift, shift - 8), min_shift);
         return;
     }
-    // Shannon-entropy skew guard (fixes heldout_runs_noise & extreme skew!)
     if (max_cnt > (n * 3) / 4 || (non_empty <= 12 && max_cnt > n / 8)) {
         cmp_i32_loop(data, n, log2_floor(n) + 1, true);
         return;
     }
 
-    // L1-buffered scatter into fixed O(1) 2 MB L3-resident scratch (prevents L1 conflict misses!)
     alignas(64) thread_local int32_t l3_scratch[kL3ScratchMax];
     alignas(64) thread_local int32_t wbuf[256][kBlockB];
     uint8_t wcnt[256] = {};
@@ -2231,10 +2350,15 @@ void l3_buffered_msd_i32(int32_t* data, size_t n, int shift, int min_shift, cons
         uint8_t c = wcnt[b];
         wbuf[b][c] = v;
         if (++c == kBlockB) {
+#if defined(__AVX512F__)
+            _mm512_storeu_si512(reinterpret_cast<void*>(l3_scratch + write_pos[b]),
+                                _mm512_load_si512(reinterpret_cast<const void*>(wbuf[b])));
+#else
             __m256i r0 = _mm256_load_si256(reinterpret_cast<const __m256i*>(wbuf[b]));
             __m256i r1 = _mm256_load_si256(reinterpret_cast<const __m256i*>(wbuf[b] + 8));
             _mm256_storeu_si256(reinterpret_cast<__m256i*>(l3_scratch + write_pos[b]), r0);
             _mm256_storeu_si256(reinterpret_cast<__m256i*>(l3_scratch + write_pos[b] + 8), r1);
+#endif
             write_pos[b] += kBlockB;
             c = 0;
         }
@@ -2250,7 +2374,8 @@ void l3_buffered_msd_i32(int32_t* data, size_t n, int shift, int min_shift, cons
     for (int b = 0; b < 256; ++b) {
         const size_t cnt = count[b];
         if (cnt <= 1) continue;
-        if (cnt <= kKeyLeafThresh) cmp_i32_loop(data + start[b], cnt, log2_floor(cnt) + 1, true);
+        if (cnt >= 1024 && cnt <= 16384 && shift <= 24) micro_lsd2_12bit_i32(data + start[b], cnt);
+        else if (cnt <= kKeyLeafThresh) cmp_i32_loop(data + start[b], cnt, log2_floor(cnt) + 1, true);
         else l3_buffered_msd_i32(data + start[b], cnt, next_shift, min_shift);
     }
 }
@@ -2294,7 +2419,6 @@ void ips2ra_msd_i32(int32_t* data, size_t n, int shift, int min_shift, const siz
         if (shift > min_shift) ips2ra_msd_i32(data, n, std::max(min_shift, shift - 8), min_shift);
         return;
     }
-    // Shannon-entropy skew guard: if >75% falls into 1 bucket, avoid wasted full-DRAM radix pass!
     if (max_cnt > (n * 3) / 4 || (non_empty <= 12 && max_cnt > n / 8)) {
         cmp_i32_loop(data, n, log2_floor(n) + 1, true);
         return;
@@ -2330,10 +2454,15 @@ void ips2ra_msd_i32(int32_t* data, size_t n, int shift, int min_shift, const siz
         l1_buf[b][c] = val;
         if (++c == kBlockB) {
             if (flushed_cnt[b] < aligned_blks[b]) {
+#if defined(__AVX512F__)
+                _mm512_storeu_si512(reinterpret_cast<void*>(data + write_blk * kBlockB),
+                                    _mm512_load_si512(reinterpret_cast<const void*>(l1_buf[b])));
+#else
                 __m256i v0 = _mm256_load_si256(reinterpret_cast<const __m256i*>(l1_buf[b]));
                 __m256i v1 = _mm256_load_si256(reinterpret_cast<const __m256i*>(l1_buf[b] + 8));
                 _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + write_blk * kBlockB), v0);
                 _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + write_blk * kBlockB + 8), v1);
+#endif
                 ++write_blk; ++flushed_cnt[b];
             } else {
                 std::memcpy(ovf_buf[b] + ovf_cnt[b], l1_buf[b], kBlockB * sizeof(int32_t));
@@ -2350,6 +2479,56 @@ void ips2ra_msd_i32(int32_t* data, size_t n, int shift, int min_shift, const siz
         }
     }
 
+#if defined(__AVX512F__)
+    auto swap_blk_reg = [](int32_t* ptr, __m512i& r0) noexcept {
+        __m512i t0 = _mm512_loadu_si512(reinterpret_cast<const void*>(ptr));
+        _mm512_storeu_si512(reinterpret_cast<void*>(ptr), r0);
+        r0 = t0;
+    };
+    {
+        size_t prev_end = 0;
+        auto evacuate = [&](size_t k) noexcept {
+            __m512i r0 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + k * kBlockB));
+            while (true) {
+                int32_t first_val = _mm_cvtsi128_si32(_mm512_castsi512_si128(r0));
+                int tb = static_cast<int>((avx2::to_ordered_u32(first_val) >> shift) & 0xFFu);
+                size_t dst_slot = next_blk[tb]++;
+                if (dst_slot >= total_aligned) {
+                    _mm512_storeu_si512(reinterpret_cast<void*>(data + dst_slot * kBlockB), r0);
+                    break;
+                } else {
+                    swap_blk_reg(data + dst_slot * kBlockB, r0);
+                }
+            }
+        };
+        for (int b = 0; b < 256; ++b) {
+            if (aligned_blks[b] == 0) continue;
+            for (size_t k = prev_end; k < first_blk[b] && k < total_aligned; ++k) evacuate(k);
+            prev_end = end_blk[b];
+        }
+        for (size_t k = prev_end; k < total_aligned; ++k) evacuate(k);
+    }
+    for (int b = 0; b < 256; ++b) {
+        while (next_blk[b] < end_blk[b]) {
+            const size_t origin = next_blk[b];
+            __m512i r0 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + origin * kBlockB));
+            int32_t first_val = _mm_cvtsi128_si32(_mm512_castsi512_si128(r0));
+            int tb = static_cast<int>((avx2::to_ordered_u32(first_val) >> shift) & 0xFFu);
+            if (tb == b) {
+                ++next_blk[b];
+            } else {
+                do {
+                    const size_t dst_slot = next_blk[tb]++;
+                    swap_blk_reg(data + dst_slot * kBlockB, r0);
+                    first_val = _mm_cvtsi128_si32(_mm512_castsi512_si128(r0));
+                    tb = static_cast<int>((avx2::to_ordered_u32(first_val) >> shift) & 0xFFu);
+                } while (tb != b);
+                _mm512_storeu_si512(reinterpret_cast<void*>(data + origin * kBlockB), r0);
+                ++next_blk[b];
+            }
+        }
+    }
+#else
     auto swap_blk_reg = [](int32_t* ptr, __m256i& r0, __m256i& r1) noexcept {
         __m256i t0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr));
         __m256i t1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + 8));
@@ -2408,6 +2587,7 @@ void ips2ra_msd_i32(int32_t* data, size_t n, int shift, int min_shift, const siz
             }
         }
     }
+#endif
 
     // Phase C: Write back <= 30 boundary elements per bucket
     for (int b = 0; b < 256; ++b) {
@@ -2428,16 +2608,115 @@ void ips2ra_msd_i32(int32_t* data, size_t n, int shift, int min_shift, const siz
     for (int b = 0; b < 256; ++b) {
         const size_t cnt = count[b];
         if (cnt <= 1) continue;
-        if (cnt <= kKeyLeafThresh) cmp_i32_loop(data + start[b], cnt, log2_floor(cnt) + 1, true);
+        if (cnt >= 1024 && cnt <= 16384 && shift <= 24) micro_lsd2_12bit_i32(data + start[b], cnt);
+        else if (cnt <= kKeyLeafThresh) cmp_i32_loop(data + start[b], cnt, log2_floor(cnt) + 1, true);
         else if (cnt <= kL3ScratchMax) l3_buffered_msd_i32(data + start[b], cnt, next_shift, min_shift);
         else ips2ra_msd_i32(data + start[b], cnt, next_shift, min_shift);
     }
 }
 
-void msd_key_i64(int64_t* data, size_t n, int shift, int min_shift) {
-    if (n <= 4096) { cmp_i64_loop(data, n, log2_floor(n) + 1, true); return; }
-    size_t count[256] = {};
-    for (size_t i = 0; i < n; ++i) ++count[(avx2::to_ordered_u64(data[i]) >> shift) & 0xFFu];
+void l3_buffered_msd_i64(int64_t* data, size_t n, int shift, int min_shift, const size_t* precomputed = nullptr) {
+    if (n <= kKeyLeafThresh64) {
+        cmp_i64_loop(data, n, log2_floor(n) + 1, true);
+        return;
+    }
+
+    size_t count[256];
+    if (precomputed) {
+        std::memcpy(count, precomputed, sizeof(count));
+    } else {
+        size_t c0[256] = {}, c1[256] = {}, c2[256] = {}, c3[256] = {};
+        size_t i = 0;
+        for (; i + 4 <= n; i += 4) {
+            ++c0[(avx2::to_ordered_u64(data[i + 0]) >> shift) & 0xFFu];
+            ++c1[(avx2::to_ordered_u64(data[i + 1]) >> shift) & 0xFFu];
+            ++c2[(avx2::to_ordered_u64(data[i + 2]) >> shift) & 0xFFu];
+            ++c3[(avx2::to_ordered_u64(data[i + 3]) >> shift) & 0xFFu];
+        }
+        for (int b = 0; b < 256; ++b) count[b] = c0[b] + c1[b] + c2[b] + c3[b];
+        for (; i < n; ++i) ++count[(avx2::to_ordered_u64(data[i]) >> shift) & 0xFFu];
+    }
+
+    size_t start[256], write_pos[256];
+    size_t sum = 0; int non_empty = 0; size_t max_cnt = 0;
+    for (int b = 0; b < 256; ++b) {
+        start[b] = sum; write_pos[b] = sum; sum += count[b];
+        if (count[b] > 0) { ++non_empty; if (count[b] > max_cnt) max_cnt = count[b]; }
+    }
+    if (non_empty <= 1) {
+        if (shift > min_shift) l3_buffered_msd_i64(data, n, std::max(min_shift, shift - 8), min_shift);
+        return;
+    }
+    if (max_cnt > (n * 3) / 4 || (non_empty <= 12 && max_cnt > n / 8)) {
+        cmp_i64_loop(data, n, log2_floor(n) + 1, true);
+        return;
+    }
+
+    alignas(64) thread_local int64_t l3_scratch64[kL3ScratchMax64];
+    alignas(64) thread_local int64_t wbuf64[256][kBlockB64];
+    uint8_t wcnt[256] = {};
+
+    for (size_t i = 0; i < n; ++i) {
+        int64_t v = data[i];
+        int b = static_cast<int>((avx2::to_ordered_u64(v) >> shift) & 0xFFu);
+        uint8_t c = wcnt[b];
+        wbuf64[b][c] = v;
+        if (++c == kBlockB64) {
+#if defined(__AVX512F__)
+            _mm512_storeu_si512(reinterpret_cast<void*>(l3_scratch64 + write_pos[b]),
+                                _mm512_load_si512(reinterpret_cast<const void*>(wbuf64[b])));
+#else
+            __m256i r0 = _mm256_load_si256(reinterpret_cast<const __m256i*>(wbuf64[b]));
+            __m256i r1 = _mm256_load_si256(reinterpret_cast<const __m256i*>(wbuf64[b] + 4));
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(l3_scratch64 + write_pos[b]), r0);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(l3_scratch64 + write_pos[b] + 4), r1);
+#endif
+            write_pos[b] += kBlockB64;
+            c = 0;
+        }
+        wcnt[b] = c;
+    }
+    for (int b = 0; b < 256; ++b) {
+        if (wcnt[b] > 0) std::memcpy(l3_scratch64 + write_pos[b], wbuf64[b], wcnt[b] * sizeof(int64_t));
+    }
+    std::memcpy(data, l3_scratch64, n * sizeof(int64_t));
+
+    if (shift <= min_shift) return;
+    const int next_shift = std::max(min_shift, shift - 8);
+    for (int b = 0; b < 256; ++b) {
+        const size_t cnt = count[b];
+        if (cnt <= 1) continue;
+        if (cnt >= 512 && cnt <= 8192) micro_msd_l1_i64(data + start[b], cnt, next_shift, min_shift);
+        else if (cnt <= kKeyLeafThresh64) cmp_i64_loop(data + start[b], cnt, log2_floor(cnt) + 1, true);
+        else l3_buffered_msd_i64(data + start[b], cnt, next_shift, min_shift);
+    }
+}
+
+void ips2ra_msd_i64(int64_t* data, size_t n, int shift, int min_shift, const size_t* precomputed_counts = nullptr) {
+    if (n <= kKeyLeafThresh64) {
+        cmp_i64_loop(data, n, log2_floor(n) + 1, true);
+        return;
+    }
+    if (n <= kL3ScratchMax64) {
+        l3_buffered_msd_i64(data, n, shift, min_shift, precomputed_counts);
+        return;
+    }
+
+    size_t count[256];
+    if (precomputed_counts != nullptr) {
+        std::memcpy(count, precomputed_counts, sizeof(count));
+    } else {
+        size_t c0[256] = {}, c1[256] = {}, c2[256] = {}, c3[256] = {};
+        size_t i = 0;
+        for (; i + 4 <= n; i += 4) {
+            ++c0[(avx2::to_ordered_u64(data[i + 0]) >> shift) & 0xFFu];
+            ++c1[(avx2::to_ordered_u64(data[i + 1]) >> shift) & 0xFFu];
+            ++c2[(avx2::to_ordered_u64(data[i + 2]) >> shift) & 0xFFu];
+            ++c3[(avx2::to_ordered_u64(data[i + 3]) >> shift) & 0xFFu];
+        }
+        for (int b = 0; b < 256; ++b) count[b] = c0[b] + c1[b] + c2[b] + c3[b];
+        for (; i < n; ++i) ++count[(avx2::to_ordered_u64(data[i]) >> shift) & 0xFFu];
+    }
 
     size_t start[256], end_pos[256];
     size_t sum = 0; int non_empty = 0; size_t max_cnt = 0;
@@ -2446,39 +2725,197 @@ void msd_key_i64(int64_t* data, size_t n, int shift, int min_shift) {
         if (count[b] > 0) { ++non_empty; if (count[b] > max_cnt) max_cnt = count[b]; }
     }
     if (non_empty <= 1) {
-        if (shift > min_shift) msd_key_i64(data, n, std::max(min_shift, shift - 8), min_shift);
+        if (shift > min_shift) ips2ra_msd_i64(data, n, std::max(min_shift, shift - 8), min_shift);
         return;
     }
-    if (max_cnt > (n * 3) / 4 || non_empty <= 8) {
+    if (max_cnt > (n * 3) / 4 || (non_empty <= 12 && max_cnt > n / 8)) {
         cmp_i64_loop(data, n, log2_floor(n) + 1, true);
         return;
     }
 
-    size_t next_pos[256];
-    std::memcpy(next_pos, start, sizeof(start));
+    size_t first_blk[256], aligned_blks[256], next_blk[256], end_blk[256];
+    size_t total_aligned = 0;
     for (int b = 0; b < 256; ++b) {
-        while (next_pos[b] < end_pos[b]) {
-            int64_t val = data[next_pos[b]];
-            int target = static_cast<int>((avx2::to_ordered_u64(val) >> shift) & 0xFFu);
-            if (target == b) ++next_pos[b];
-            else {
+        size_t s = start[b], e = end_pos[b];
+        size_t fb = (s + kBlockB64 - 1) / kBlockB64;
+        size_t eb = e / kBlockB64;
+        if (eb > fb) {
+            first_blk[b] = fb; end_blk[b] = eb;
+            aligned_blks[b] = eb - fb;
+            total_aligned += (eb - fb);
+        } else {
+            first_blk[b] = fb; end_blk[b] = fb; aligned_blks[b] = 0;
+        }
+        next_blk[b] = first_blk[b];
+    }
+
+    alignas(64) thread_local int64_t l1_buf64[256][kBlockB64];
+    alignas(64) thread_local int64_t ovf_buf64[256][2 * kBlockB64];
+    uint8_t buf_cnt[256] = {};
+    uint8_t ovf_cnt[256] = {};
+    size_t flushed_cnt[256] = {};
+
+    size_t write_blk = 0;
+    for (size_t idx = 0; idx < n; ++idx) {
+        const int64_t val = data[idx];
+        const int b = static_cast<int>((avx2::to_ordered_u64(val) >> shift) & 0xFFu);
+        uint8_t c = buf_cnt[b];
+        l1_buf64[b][c] = val;
+        if (++c == kBlockB64) {
+            if (flushed_cnt[b] < aligned_blks[b]) {
+#if defined(__AVX512F__)
+                _mm512_storeu_si512(reinterpret_cast<void*>(data + write_blk * kBlockB64),
+                                    _mm512_load_si512(reinterpret_cast<const void*>(l1_buf64[b])));
+#else
+                __m256i v0 = _mm256_load_si256(reinterpret_cast<const __m256i*>(l1_buf64[b]));
+                __m256i v1 = _mm256_load_si256(reinterpret_cast<const __m256i*>(l1_buf64[b] + 4));
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + write_blk * kBlockB64), v0);
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + write_blk * kBlockB64 + 4), v1);
+#endif
+                ++write_blk; ++flushed_cnt[b];
+            } else {
+                std::memcpy(ovf_buf64[b] + ovf_cnt[b], l1_buf64[b], kBlockB64 * sizeof(int64_t));
+                ovf_cnt[b] += kBlockB64;
+            }
+            c = 0;
+        }
+        buf_cnt[b] = c;
+    }
+    for (int b = 0; b < 256; ++b) {
+        if (buf_cnt[b] > 0) {
+            std::memcpy(ovf_buf64[b] + ovf_cnt[b], l1_buf64[b], buf_cnt[b] * sizeof(int64_t));
+            ovf_cnt[b] += buf_cnt[b];
+        }
+    }
+
+#if defined(__AVX512F__)
+    auto swap_blk_reg = [](int64_t* ptr, __m512i& r0) noexcept {
+        __m512i t0 = _mm512_loadu_si512(reinterpret_cast<const void*>(ptr));
+        _mm512_storeu_si512(reinterpret_cast<void*>(ptr), r0);
+        r0 = t0;
+    };
+    {
+        size_t prev_end = 0;
+        auto evacuate = [&](size_t k) noexcept {
+            __m512i r0 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + k * kBlockB64));
+            while (true) {
+                int64_t first_val = _mm_cvtsi128_si64(_mm512_castsi512_si128(r0));
+                int tb = static_cast<int>((avx2::to_ordered_u64(first_val) >> shift) & 0xFFu);
+                size_t dst_slot = next_blk[tb]++;
+                if (dst_slot >= total_aligned) {
+                    _mm512_storeu_si512(reinterpret_cast<void*>(data + dst_slot * kBlockB64), r0);
+                    break;
+                } else {
+                    swap_blk_reg(data + dst_slot * kBlockB64, r0);
+                }
+            }
+        };
+        for (int b = 0; b < 256; ++b) {
+            if (aligned_blks[b] == 0) continue;
+            for (size_t k = prev_end; k < first_blk[b] && k < total_aligned; ++k) evacuate(k);
+            prev_end = end_blk[b];
+        }
+        for (size_t k = prev_end; k < total_aligned; ++k) evacuate(k);
+    }
+    for (int b = 0; b < 256; ++b) {
+        while (next_blk[b] < end_blk[b]) {
+            const size_t origin = next_blk[b];
+            __m512i r0 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + origin * kBlockB64));
+            int64_t first_val = _mm_cvtsi128_si64(_mm512_castsi512_si128(r0));
+            int tb = static_cast<int>((avx2::to_ordered_u64(first_val) >> shift) & 0xFFu);
+            if (tb == b) {
+                ++next_blk[b];
+            } else {
                 do {
-                    int64_t disp = data[next_pos[target]];
-                    data[next_pos[target]++] = val;
-                    val = disp;
-                    target = static_cast<int>((avx2::to_ordered_u64(val) >> shift) & 0xFFu);
-                } while (target != b);
-                data[next_pos[b]++] = val;
+                    const size_t dst_slot = next_blk[tb]++;
+                    swap_blk_reg(data + dst_slot * kBlockB64, r0);
+                    first_val = _mm_cvtsi128_si64(_mm512_castsi512_si128(r0));
+                    tb = static_cast<int>((avx2::to_ordered_u64(first_val) >> shift) & 0xFFu);
+                } while (tb != b);
+                _mm512_storeu_si512(reinterpret_cast<void*>(data + origin * kBlockB64), r0);
+                ++next_blk[b];
             }
         }
     }
+#else
+    auto swap_blk_reg = [](int64_t* ptr, __m256i& r0, __m256i& r1) noexcept {
+        __m256i t0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr));
+        __m256i t1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + 4));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(ptr), r0);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(ptr + 4), r1);
+        r0 = t0; r1 = t1;
+    };
+    {
+        size_t prev_end = 0;
+        auto evacuate = [&](size_t k) noexcept {
+            __m256i r0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + k * kBlockB64));
+            __m256i r1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + k * kBlockB64 + 4));
+            while (true) {
+                int64_t first_val = _mm_cvtsi128_si64(_mm256_castsi256_si128(r0));
+                int tb = static_cast<int>((avx2::to_ordered_u64(first_val) >> shift) & 0xFFu);
+                size_t dst_slot = next_blk[tb]++;
+                if (dst_slot >= total_aligned) {
+                    _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + dst_slot * kBlockB64), r0);
+                    _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + dst_slot * kBlockB64 + 4), r1);
+                    break;
+                } else {
+                    swap_blk_reg(data + dst_slot * kBlockB64, r0, r1);
+                }
+            }
+        };
+        for (int b = 0; b < 256; ++b) {
+            if (aligned_blks[b] == 0) continue;
+            for (size_t k = prev_end; k < first_blk[b] && k < total_aligned; ++k) evacuate(k);
+            prev_end = end_blk[b];
+        }
+        for (size_t k = prev_end; k < total_aligned; ++k) evacuate(k);
+    }
+    for (int b = 0; b < 256; ++b) {
+        while (next_blk[b] < end_blk[b]) {
+            const size_t origin = next_blk[b];
+            __m256i r0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + origin * kBlockB64));
+            __m256i r1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + origin * kBlockB64 + 4));
+            int64_t first_val = _mm_cvtsi128_si64(_mm256_castsi256_si128(r0));
+            int tb = static_cast<int>((avx2::to_ordered_u64(first_val) >> shift) & 0xFFu);
+            if (tb == b) {
+                ++next_blk[b];
+            } else {
+                do {
+                    const size_t dst_slot = next_blk[tb]++;
+                    swap_blk_reg(data + dst_slot * kBlockB64, r0, r1);
+                    first_val = _mm_cvtsi128_si64(_mm256_castsi256_si128(r0));
+                    tb = static_cast<int>((avx2::to_ordered_u64(first_val) >> shift) & 0xFFu);
+                } while (tb != b);
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + origin * kBlockB64), r0);
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + origin * kBlockB64 + 4), r1);
+                ++next_blk[b];
+            }
+        }
+    }
+#endif
+
+    for (int b = 0; b < 256; ++b) {
+        if (count[b] == 0) continue;
+        size_t s = start[b], e = end_pos[b], o_idx = 0;
+        if (aligned_blks[b] == 0) {
+            for (size_t p = s; p < e; ++p) data[p] = ovf_buf64[b][o_idx++];
+        } else {
+            size_t head_end = first_blk[b] * kBlockB64;
+            size_t tail_beg = end_blk[b] * kBlockB64;
+            for (size_t p = s; p < head_end; ++p) data[p] = ovf_buf64[b][o_idx++];
+            for (size_t p = tail_beg; p < e; ++p) data[p] = ovf_buf64[b][o_idx++];
+        }
+    }
+
     if (shift <= min_shift) return;
     const int next_shift = std::max(min_shift, shift - 8);
     for (int b = 0; b < 256; ++b) {
         const size_t cnt = count[b];
         if (cnt <= 1) continue;
-        if (cnt <= 4096) cmp_i64_loop(data + start[b], cnt, log2_floor(cnt) + 1, true);
-        else msd_key_i64(data + start[b], cnt, next_shift, min_shift);
+        if (cnt >= 512 && cnt <= 8192) micro_msd_l1_i64(data + start[b], cnt, next_shift, min_shift);
+        else if (cnt <= kKeyLeafThresh64) cmp_i64_loop(data + start[b], cnt, log2_floor(cnt) + 1, true);
+        else if (cnt <= kL3ScratchMax64) l3_buffered_msd_i64(data + start[b], cnt, next_shift, min_shift);
+        else ips2ra_msd_i64(data + start[b], cnt, next_shift, min_shift);
     }
 }
 
@@ -2597,7 +3034,7 @@ void singularity_sort_key_i32(int32_t* data, size_t n) {
     // Fast order/run check FIRST (O(1) 31-pair sample!) — handles sorted, reverse, nearly_sorted, organ_pipe!
     if (final_detail::try_adaptive_order_sort(data, n)) return;
 
-    // Single-pass AVX2-vectorized min/max/diff + 4-way top-byte histogram!
+    // Zero-store-forwarding-stall single-pass SIMD min/max/diff + 4-way top-byte histogram!
     const __m256i v_sign = _mm256_set1_epi32(static_cast<int32_t>(0x80000000u));
     const __m256i v_u0   = _mm256_xor_si256(_mm256_set1_epi32(data[0]), v_sign);
     __m256i v_min = _mm256_set1_epi32(data[0]);
@@ -2605,7 +3042,6 @@ void singularity_sort_key_i32(int32_t* data, size_t n) {
     __m256i v_diff = _mm256_setzero_si256();
 
     size_t c0[256] = {}, c1[256] = {}, c2[256] = {}, c3[256] = {};
-    alignas(32) uint32_t bbuf[8];
     size_t i = 0;
     for (; i + 8 <= n; i += 8) {
         __m256i cur = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + i));
@@ -2613,9 +3049,15 @@ void singularity_sort_key_i32(int32_t* data, size_t n) {
         v_max = _mm256_max_epi32(v_max, cur);
         __m256i u = _mm256_xor_si256(cur, v_sign);
         v_diff = _mm256_or_si256(v_diff, _mm256_xor_si256(u, v_u0));
-        _mm256_store_si256(reinterpret_cast<__m256i*>(bbuf), _mm256_srli_epi32(u, 24));
-        ++c0[bbuf[0]]; ++c1[bbuf[1]]; ++c2[bbuf[2]]; ++c3[bbuf[3]];
-        ++c0[bbuf[4]]; ++c1[bbuf[5]]; ++c2[bbuf[6]]; ++c3[bbuf[7]];
+        // Read directly from L1-hot data[i..i+7] into GPRs (0 store-forwarding stalls!)
+        ++c0[(static_cast<uint32_t>(data[i + 0]) ^ 0x80000000u) >> 24];
+        ++c1[(static_cast<uint32_t>(data[i + 1]) ^ 0x80000000u) >> 24];
+        ++c2[(static_cast<uint32_t>(data[i + 2]) ^ 0x80000000u) >> 24];
+        ++c3[(static_cast<uint32_t>(data[i + 3]) ^ 0x80000000u) >> 24];
+        ++c0[(static_cast<uint32_t>(data[i + 4]) ^ 0x80000000u) >> 24];
+        ++c1[(static_cast<uint32_t>(data[i + 5]) ^ 0x80000000u) >> 24];
+        ++c2[(static_cast<uint32_t>(data[i + 6]) ^ 0x80000000u) >> 24];
+        ++c3[(static_cast<uint32_t>(data[i + 7]) ^ 0x80000000u) >> 24];
     }
 
     alignas(32) int32_t tmin[8], tmax[8];
@@ -2679,19 +3121,36 @@ void singularity_sort_key_i32(int32_t* data, size_t n) {
 
 void singularity_sort_key_i64(int64_t* data, size_t n) {
     if (n <= 1) return;
-    if (n <= 4096) { singularity_sort_cmp_i64(data, n); return; }
+    if (n <= final_detail::kKeyLeafThresh64) { singularity_sort_cmp_i64(data, n); return; }
     if (final_detail::try_adaptive_order_sort(data, n)) return;
 
     const uint64_t u0 = avx2::to_ordered_u64(data[0]);
-    uint64_t diff = 0;
-    for (size_t i = 1; i < n; ++i) diff |= (avx2::to_ordered_u64(data[i]) ^ u0);
+    uint64_t d0 = 0, d1 = 0, d2 = 0, d3 = 0;
+    size_t c0[256] = {}, c1[256] = {}, c2[256] = {}, c3[256] = {};
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        const uint64_t x0 = avx2::to_ordered_u64(data[i + 0]);
+        const uint64_t x1 = avx2::to_ordered_u64(data[i + 1]);
+        const uint64_t x2 = avx2::to_ordered_u64(data[i + 2]);
+        const uint64_t x3 = avx2::to_ordered_u64(data[i + 3]);
+        d0 |= (x0 ^ u0); d1 |= (x1 ^ u0); d2 |= (x2 ^ u0); d3 |= (x3 ^ u0);
+        ++c0[x0 >> 56]; ++c1[x1 >> 56]; ++c2[x2 >> 56]; ++c3[x3 >> 56];
+    }
+    uint64_t diff = d0 | d1 | d2 | d3;
+    size_t top_counts[256];
+    for (int b = 0; b < 256; ++b) top_counts[b] = c0[b] + c1[b] + c2[b] + c3[b];
+    for (; i < n; ++i) {
+        const uint64_t x = avx2::to_ordered_u64(data[i]);
+        diff |= (x ^ u0);
+        ++top_counts[x >> 56];
+    }
     if (diff == 0ULL) return;
 
     if (final_detail::popcnt64(diff) <= 11u && n <= 0xFFFFFFFFULL) {
         const uint64_t fixed = u0 & ~diff;
         const uint32_t num_bins = 1u << final_detail::popcnt64(diff);
         uint32_t counts[2048] = {};
-        for (size_t i = 0; i < n; ++i) ++counts[static_cast<uint32_t>(_pext_u64(avx2::to_ordered_u64(data[i]), diff))];
+        for (size_t k = 0; k < n; ++k) ++counts[static_cast<uint32_t>(_pext_u64(avx2::to_ordered_u64(data[k]), diff))];
         size_t pos = 0;
         for (uint32_t k = 0; k < num_bins; ++k) {
             uint32_t c = counts[k];
@@ -2704,23 +3163,34 @@ void singularity_sort_key_i64(int64_t* data, size_t n) {
 
     const int msb = 63 - static_cast<int>(final_detail::clz64(diff));
     const int lsb = static_cast<int>(final_detail::ctz64(diff));
-    final_detail::msd_key_i64(data, n, std::max(lsb, msb - 7), lsb);
+    const int top_shift = std::max(lsb, msb - 7);
+    final_detail::ips2ra_msd_i64(data, n, top_shift, lsb, (top_shift == 56) ? top_counts : nullptr);
 }
 
 void singularity_sort_key_f32(float* data, size_t n) {
     if (n <= 1) return;
-    const size_t valid_n = avx2::segregate_nans(data, n);
-    if (valid_n <= 1) return;
-    final_detail::float_to_sortable_i32_avx2(data, valid_n);
+    const bool has_nan = final_detail::float_to_sortable_i32_checked_avx2(data, n);
+    size_t valid_n = n;
+    if (has_nan) {
+        final_detail::float_to_sortable_i32_avx2(data, n);
+        valid_n = avx2::segregate_nans(data, n);
+        if (valid_n <= 1) return;
+        final_detail::float_to_sortable_i32_avx2(data, valid_n);
+    }
     singularity_sort_key_i32(reinterpret_cast<int32_t*>(data), valid_n);
     final_detail::float_to_sortable_i32_avx2(data, valid_n);
 }
 
 void singularity_sort_key_f64(double* data, size_t n) {
     if (n <= 1) return;
-    const size_t valid_n = avx2::segregate_nans(data, n);
-    if (valid_n <= 1) return;
-    final_detail::double_to_sortable_i64(data, valid_n);
+    const bool has_nan = final_detail::double_to_sortable_i64_checked(data, n);
+    size_t valid_n = n;
+    if (has_nan) {
+        final_detail::double_to_sortable_i64(data, n);
+        valid_n = avx2::segregate_nans(data, n);
+        if (valid_n <= 1) return;
+        final_detail::double_to_sortable_i64(data, valid_n);
+    }
     singularity_sort_key_i64(reinterpret_cast<int64_t*>(data), valid_n);
     final_detail::double_to_sortable_i64(data, valid_n);
 }
@@ -2785,73 +3255,49 @@ void singularity_sort_parallel_key_i32(int32_t* data, size_t n) {
     if (n < kParThreshold) { singularity_sort_key_i32(data, n); return; }
     if (final_detail::try_adaptive_order_sort(data, n)) return;
 
-    constexpr int kT = 4;
-    size_t local_counts[kT][256] = {};
-    size_t chunk = (n + kT - 1) / kT;
-    {
-        std::thread workers[kT - 1];
-        auto hist_task = [&](int tid) {
-            size_t lo = static_cast<size_t>(tid) * chunk;
-            size_t hi = std::min(n, lo + chunk);
-            for (size_t i = lo; i < hi; ++i) ++local_counts[tid][avx2::to_ordered_u32(data[i]) >> 24];
-        };
-        for (int t = 1; t < kT; ++t) workers[t - 1] = std::thread(hist_task, t);
-        hist_task(0);
-        for (int t = 1; t < kT; ++t) workers[t - 1].join();
+    // Strictly O(1)-space In-Place 2-Level Quartile Parallel Key Engine (0 heap allocation!)
+    int32_t sample[127];
+    uint64_t rng = 0xCAFEBABE87654321ULL ^ static_cast<uint64_t>(n);
+    for (int i = 0; i < 127; ++i) sample[i] = data[final_detail::splitmix64(rng) % n];
+    singularity_sort_cmp_i32(sample, 127);
+
+    const int32_t q1 = sample[31];
+    const int32_t q2 = sample[63];
+    const int32_t q3 = sample[95];
+    if (q1 == q2 || q2 == q3) {
+        singularity_sort_key_i32(data, n);
+        return;
     }
 
-    size_t b_start[256], b_size[256], t_write[kT][256];
-    size_t sum = 0;
-    size_t max_b = 0;
-    for (int b = 0; b < 256; ++b) {
-        b_start[b] = sum;
-        size_t bs = 0;
-        for (int t = 0; t < kT; ++t) { t_write[t][b] = sum + bs; bs += local_counts[t][b]; }
-        b_size[b] = bs;
-        if (bs > max_b) max_b = bs;
-        sum += bs;
-    }
-    if (max_b > n / 2) { singularity_sort_parallel_i32(data, n); return; }
+    auto part_fast = [](int32_t* p, size_t len, int32_t piv) noexcept -> size_t {
+#if defined(__AVX512F__)
+        return avx512::partition_i32_zmm<true, false>(p, len, piv, nullptr).split;
+#else
+        return final_detail::partition_i32_unrolled<true, false>(p, len, piv, nullptr).split;
+#endif
+    };
 
-    std::vector<int32_t> aux(n);
-    {
-        std::thread workers[kT - 1];
-        auto scatter_task = [&](int tid) {
-            size_t lo = static_cast<size_t>(tid) * chunk;
-            size_t hi = std::min(n, lo + chunk);
-            alignas(64) int32_t buf[256][16];
-            uint8_t bcnt[256] = {};
-            size_t wpos[256];
-            for (int b = 0; b < 256; ++b) wpos[b] = t_write[tid][b];
-            for (size_t i = lo; i < hi; ++i) {
-                int32_t v = data[i];
-                int b = static_cast<int>(avx2::to_ordered_u32(v) >> 24);
-                uint8_t c = bcnt[b]; buf[b][c] = v;
-                if (++c == 16) {
-                    std::memcpy(aux.data() + wpos[b], buf[b], 16 * sizeof(int32_t));
-                    wpos[b] += 16; c = 0;
-                }
-                bcnt[b] = c;
-            }
-            for (int b = 0; b < 256; ++b) if (bcnt[b] > 0) std::memcpy(aux.data() + wpos[b], buf[b], bcnt[b] * sizeof(int32_t));
-        };
-        for (int t = 1; t < kT; ++t) workers[t - 1] = std::thread(scatter_task, t);
-        scatter_task(0);
-        for (int t = 1; t < kT; ++t) workers[t - 1].join();
+    const size_t mid = part_fast(data, n, q2);
+    if (mid < (n >> 3) || (n - mid) < (n >> 3)) {
+        singularity_sort_key_i32(data, mid);
+        singularity_sort_key_i32(data + mid, n - mid);
+        return;
     }
 
+    size_t m1 = 0, m3 = 0;
     {
-        std::thread workers[kT - 1];
-        auto sort_task = [&](int tid) {
-            for (int b = tid; b < 256; b += kT) {
-                if (b_size[b] > 1) singularity_sort_key_i32(aux.data() + b_start[b], b_size[b]);
-                if (b_size[b] > 0) std::memcpy(data + b_start[b], aux.data() + b_start[b], b_size[b] * sizeof(int32_t));
-            }
-        };
-        for (int t = 1; t < kT; ++t) workers[t - 1] = std::thread(sort_task, t);
-        sort_task(0);
-        for (int t = 1; t < kT; ++t) workers[t - 1].join();
+        std::thread t_right([&]() { m3 = mid + part_fast(data + mid, n - mid, q3); });
+        m1 = part_fast(data, mid, q1);
+        t_right.join();
     }
+
+    std::thread w1([&]() { singularity_sort_key_i32(data + m1,  mid - m1); });
+    std::thread w2([&]() { singularity_sort_key_i32(data + mid, m3 - mid); });
+    std::thread w3([&]() { singularity_sort_key_i32(data + m3,  n - m3); });
+    singularity_sort_key_i32(data, m1);
+    w1.join();
+    w2.join();
+    w3.join();
 }
 
 void singularity_sort_cmp_u32(uint32_t* data, size_t n) {
@@ -2903,7 +3349,7 @@ void singularity_sort_key_u64(uint64_t* data, size_t n) {
 }
 
 // =============================================================================
-// Unified Entropy-Aware Hybrid Router (v3 Best-of-All-Worlds O(1) Engine)
+// Unified Entropy-Aware Hybrid Router (v4.5 Best-of-All-Worlds O(1) Engine)
 // =============================================================================
 void singularity_sort_hybrid_i64(int64_t* data, size_t n) {
     if (n <= 1) return;
@@ -2919,6 +3365,8 @@ void singularity_sort_hybrid_i64(int64_t* data, size_t n) {
     diff_est |= (avx2::to_ordered_u64(data[n - 1]) ^ u0);
     if (final_detail::popcnt64(diff_est) <= 24u) {
         pext_radix_inplace_i64(data, n);
+    } else if (n >= 131072) {
+        singularity_sort_key_i64(data, n);
     } else {
         singularity_sort_cmp_i64(data, n);
     }
@@ -2937,6 +3385,21 @@ void singularity_sort_hybrid_u64(uint64_t* data, size_t n) {
     diff_est |= (data[n - 1] ^ u0);
     if (final_detail::popcnt64(diff_est) <= 24u) {
         pext_radix_inplace_u64(data, n);
+    } else if (n >= 131072) {
+        const __m256i v_sign = _mm256_set1_epi64x(static_cast<int64_t>(0x8000000000000000ULL));
+        size_t i = 0;
+        for (; i + 4 <= n; i += 4) {
+            __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + i));
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + i), _mm256_xor_si256(v, v_sign));
+        }
+        for (; i < n; ++i) data[i] ^= 0x8000000000000000ULL;
+        singularity_sort_key_i64(reinterpret_cast<int64_t*>(data), n);
+        i = 0;
+        for (; i + 4 <= n; i += 4) {
+            __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + i));
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + i), _mm256_xor_si256(v, v_sign));
+        }
+        for (; i < n; ++i) data[i] ^= 0x8000000000000000ULL;
     } else {
         singularity_sort_cmp_u64(data, n);
     }
@@ -2956,6 +3419,8 @@ void singularity_sort_hybrid_i32(int32_t* data, size_t n) {
     diff_est |= (avx2::to_ordered_u32(data[n - 1]) ^ u0);
     if (final_detail::popcnt32(diff_est) <= 13u) {
         pext_radix_inplace_i32(data, n);
+    } else if (n >= 131072) {
+        singularity_sort_key_i32(data, n);
     } else {
         singularity_sort_cmp_i32(data, n);
     }
@@ -2970,18 +3435,28 @@ void singularity_sort_hybrid_u32(uint32_t* data, size_t n) {
 
 void singularity_sort_hybrid_f32(float* data, size_t n) {
     if (n <= 1) return;
-    const size_t valid_n = avx2::segregate_nans(data, n);
-    if (valid_n <= 1) return;
-    final_detail::float_to_sortable_i32_avx2(data, valid_n);
+    const bool has_nan = final_detail::float_to_sortable_i32_checked_avx2(data, n);
+    size_t valid_n = n;
+    if (has_nan) {
+        final_detail::float_to_sortable_i32_avx2(data, n);
+        valid_n = avx2::segregate_nans(data, n);
+        if (valid_n <= 1) return;
+        final_detail::float_to_sortable_i32_avx2(data, valid_n);
+    }
     singularity_sort_hybrid_i32(reinterpret_cast<int32_t*>(data), valid_n);
     final_detail::float_to_sortable_i32_avx2(data, valid_n);
 }
 
 void singularity_sort_hybrid_f64(double* data, size_t n) {
     if (n <= 1) return;
-    const size_t valid_n = avx2::segregate_nans(data, n);
-    if (valid_n <= 1) return;
-    final_detail::double_to_sortable_i64(data, valid_n);
+    const bool has_nan = final_detail::double_to_sortable_i64_checked(data, n);
+    size_t valid_n = n;
+    if (has_nan) {
+        final_detail::double_to_sortable_i64(data, n);
+        valid_n = avx2::segregate_nans(data, n);
+        if (valid_n <= 1) return;
+        final_detail::double_to_sortable_i64(data, valid_n);
+    }
     singularity_sort_hybrid_i64(reinterpret_cast<int64_t*>(data), valid_n);
     final_detail::double_to_sortable_i64(data, valid_n);
 }
