@@ -1,176 +1,681 @@
-\documentclass[11pt,a4paper]{article}
+% ============================================================================
+% PextRadix & Singularity-VQ v4.0 — Official arXiv Preprint Manuscript
+% Primary Category: cs.DS (Data Structures and Algorithms)
+% Cross-List:       cs.PF (Performance)
+%
+% BEFORE UPLOADING TO arXiv:
+%   1. Replace [Your Full Name], [Department / University], [City, Country],
+%      [your.email@university.edu], and [0000-0000-0000-0000] below with your
+%      real legal/academic name and institutional details.
+%      (arXiv policy requires real author names, not GitHub handles alone.)
+%   2. Update the Acknowledgments section (Section 9) with any mentors,
+%      faculty reviewers, or funding sources.
+%   3. Follow paper/ARXIV_PUBLISHING_GUIDE.md to compile and package .tex + .bbl.
+% ============================================================================
 
+\documentclass[11pt,letterpaper]{article}
+
+% --- Core arXiv-safe packages ---
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
-\usepackage{amsmath,amssymb,amsthm}
-\usepackage{booktabs}
-\usepackage{graphicx}
-\usepackage{hyperref}
-\usepackage{algorithm}
-\usepackage{algpseudocode}
+\usepackage{lmodern}
+\usepackage{microtype}
 \usepackage[margin=1in]{geometry}
 
-\newtheorem{theorem}{Theorem}
-\newtheorem{lemma}{Lemma}
-\newtheorem{corollary}{Corollary}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{subcaption}
 
-\title{\textbf{PextRadix: Hardware-Compressed Active-Bit Radix Sorting\\for Scattered-Entropy 64-Bit Keys}}
-\author{Fazzbro \\ \texttt{https://github.com/Fazzbro/sorting-singularity}}
-\date{December 2026}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
 
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+
+\usepackage[colorlinks=true,linkcolor=NavyBlue,citecolor=NavyBlue,urlcolor=NavyBlue]{hyperref}
+
+% --- Color palette (clean arXiv / ACM academic palette) ---
+\definecolor{NavyBlue}{RGB}{22, 66, 128}
+\definecolor{SlateGray}{RGB}{72, 84, 96}
+\definecolor{SoftBg}{RGB}{246, 248, 252}
+\definecolor{AccentTeal}{RGB}{0, 128, 128}
+\definecolor{AccentAmber}{RGB}{198, 120, 22}
+\definecolor{AccentCrimson}{RGB}{176, 42, 55}
+
+% --- Running header & footer (classic arXiv preprint style) ---
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancyhead[L]{\footnotesize\color{SlateGray}\textsc{PextRadix \& Singularity-VQ v4.0}}
+\fancyhead[R]{\footnotesize\color{SlateGray}\textsc{Preprint --- arXiv:cs.DS / cs.PF}}
+\fancyfoot[C]{\footnotesize\thepage}
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \renewcommand{\headrulewidth}{0pt}
+  \fancyfoot[C]{\footnotesize\thepage}
+}
+
+% --- Theorem environments ---
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+% --- Handy notation macros ---
+\newcommand{\PEXT}{\operatorname{PEXT}}
+\newcommand{\PDEP}{\operatorname{PDEP}}
+\newcommand{\popcnt}{\operatorname{popcnt}}
+\newcommand{\supp}{\operatorname{supp}}
+\newcommand{\ashr}{\operatorname{ashr}}
+\newcommand{\vqsort}{\texttt{VQSort}}
+\newcommand{\xsimd}{\texttt{x86-simd-sort}}
+\newcommand{\ipsfo}{\texttt{IPS\textsuperscript{4}o}}
+\newcommand{\ipsra}{\texttt{IPS\textsuperscript{2}Ra}}
+\newcommand{\skasort}{\texttt{ska\_sort}}
+\newcommand{\pextradix}{\texttt{PextRadix}}
+\newcommand{\singvq}{\texttt{Singularity-VQ}}
+\newcommand{\singsort}{\texttt{Sorting Singularity}}
+
+\captionsetup{font=small,labelfont=bf}
+\setlist[itemize]{leftmargin=1.4em,itemsep=2pt,topsep=4pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=2pt,topsep=4pt}
+
+% ============================================================================
 \begin{document}
-\maketitle
+
+% --- Classic arXiv-style ruled title banner ---
+\begin{center}
+  \rule{\linewidth}{1.5pt}\\[0.6em]
+  {\LARGE\bfseries PextRadix and Singularity-VQ: Hardware-Compressed Active-Bit Radix\\[0.2em]
+  and Register-Resident Vectorized Sorting in Strictly $O(1)$ Space}\\[0.5em]
+  \rule{\linewidth}{0.75pt}\\[1.1em]
+
+  % >>> REPLACE PLACEHOLDER DETAILS WITH YOUR REAL IDENTITY BEFORE arXiv UPLOAD <<<
+  {\large\bfseries [Your Full Name]\thanks{GitHub handle: \texttt{Fazzbro}. Code, pinned SOTA baselines, CI verification suites, and full raw logs are archived under the Apache-2.0 license at \url{https://github.com/Fazzbro/sorting-singularity} (release tag \texttt{v4.0.0}).}}\\[0.35em]
+  {\normalsize [Department of Computer Science], [Your University]}\\[0.15em]
+  {\small [City, Country] \quad $\cdot$ \quad \texttt{[your.email@university.edu]} \quad $\cdot$ \quad ORCID: \texttt{[0000-0000-0000-0000]}}\\[0.7em]
+  {\small\color{SlateGray} Preprint \quad $\cdot$ \quad December 2026 \quad $\cdot$ \quad Primary: \texttt{cs.DS} (Data Structures and Algorithms); Cross-list: \texttt{cs.PF}}
+\end{center}
+
+\vspace{0.6em}
 
 \begin{abstract}
-High-throughput in-memory sorting on modern x86-64 processors is dominated by vectorized Quicksort engines (Google Highway \texttt{VQSort}, Intel \texttt{x86-simd-sort}) and byte-aligned radix sorters (\texttt{IPS\textsuperscript{2}Ra}, \texttt{ska\_sort}). However, real-world 64-bit keys in spatial databases (3D Morton Z-order codes), analytical SQL engines (multi-column composite keys), distributed systems (Snowflake IDs), and quantized telemetry frequently carry low effective bit-entropy $k \ll 64$ \emph{scattered across non-contiguous bit positions}. Conventional byte-aligned radix sorters cannot skip interior zero gaps without incurring $\lceil w/8 \rceil = 8$ passes or deep recursion, while vectorized comparison sorters remain bound by $\Omega(n \log n)$ comparisons.
+High-throughput in-memory sorting on modern x86-64 processors is dominated by two largely separate algorithmic families: vectorized comparison sorters (notably Google Highway's \vqsort{} and Intel's \xsimd{}) and byte-aligned in-place distribution sorters (\ipsfo{}, \ipsra{}, and \skasort{}). Yet a pervasive class of production 64-bit workloads---including 3D Morton Z-order spatial indices, multi-column analytical SQL keys, distributed Snowflake identifiers, and quantized telemetry streams---carries low effective active-bit cardinality $k = \popcnt(\Delta) \ll 64$ \emph{scattered across non-contiguous bit positions}. Conventional byte-aligned radix sorters cannot bypass interior invariant bit gaps without executing up to $\lceil w/8 \rceil = 8$ passes or deep recursion, while comparison sorters remain lower-bounded by $\Omega(n \log n)$ comparisons regardless of key entropy.
 
-We present \textbf{\texttt{PextRadix}}, a generalized multi-pass radix sorting family that leverages hardware x86-64 BMI2 \texttt{PEXT}/\texttt{PDEP} instructions to compress any scattered active-bit support $\Delta = \bigvee_i (u_i \oplus u_0)$ of cardinality $k = \operatorname{popcnt}(\Delta)$ into $d = \lceil k/r \rceil$ tightly packed order-preserving radix passes regardless of bit contiguity. We prove order preservation, pass-count optimality, and overflow freedom for our L1-resident \texttt{uint16\_t} leaf shortcut, and introduce \emph{L1-Resident $O(1)$-Scratch Micro-LSD Leaf Completion}, which extends single-global-pass strictly $O(1)$-space sorting up to $k \le 24$ active bits. Combined with \textbf{\texttt{Singularity-VQ} v4.0} (a register-resident zero-\texttt{memcpy} 512-bit AVX-512/AVX2 partitioner with runtime Intel/AMD \texttt{CPUID} dispatch, fused \texttt{vpmaxsd} sorting networks, and native zero-bijection 512-bit IEEE-754 \texttt{float} kernels), our unified $O(1)$-space single-threaded engine achieves \textbf{1.25$\times$--1.54$\times$ faster 16-workload geometric mean than unmodified Google Highway \texttt{VQSort}} across all five tested x86-64 server microarchitectures (Intel Emerald Rapids, Granite Rapids; AMD Zen 3, Zen 4, Zen 5), a \textbf{6/6 64-bit clean sweep including dense 64-bit random} on AVX2, peak single-threaded throughput of \textbf{3.21 billion keys/s} on Zen 5, and up to \textbf{6.88$\times$} over Google \texttt{VQSort} and \textbf{35.1$\times$} over \texttt{ska\_sort}.
+We present \textbf{\pextradix{}} and its unified hybrid companion \textbf{\singvq{} v4.0}, a strictly $O(1)$-auxiliary-space sorting architecture engineered for modern x86-64 microarchitectures. First, we formalize and prove the \emph{Generalized \texttt{PEXT} Active-Bit Decomposition Theorem}, showing that hardware BMI2 \texttt{PEXT}/\texttt{PDEP} instructions compress any arbitrary active-bit support $\Delta = \bigvee_i (u_i \oplus u_0)$ of cardinality $k$ into $d = \lceil k/r \rceil$ strictly order-preserving radix passes independent of bit contiguity. Second, we introduce \emph{Speculatively Fused Probe+Histogram} execution and \emph{L1-Resident $O(1)$-Scratch Micro-LSD Leaf Completion}, extending single-global-pass strictly $O(1)$-space sorting up to $k \le 24$ scattered bits while eliminating sparse histogram scans. Third, for dense keys ($k > 24$) and floating-point workloads, we engineer \singvq{} v4.0: a register-resident, zero-\texttt{memcpy} 512-bit AVX-512/AVX2 vectorized Quicksort featuring runtime Intel/AMD \texttt{CPUID} compress-store dispatch, fused \texttt{\_mm512\_mask\_max\_*} sorting networks ($-25\%$ vector operations), Green's $8\times 16$ column-sort leaves, 8-bank odd-stride L1D counting, and a native zero-bijection 512-bit IEEE-754 \texttt{float} engine.
+
+Evaluated with 15 independent random seeds across five x86-64 server microarchitectures (Intel Emerald Rapids, Intel Granite Rapids, AMD Zen~5 Turin, AMD Zen~4, and AMD Zen~3) against unmodified, SHA-pinned upstream Google Highway \vqsort{}, Intel \xsimd{}, \ipsfo{}, and \skasort{}, our strictly $O(1)$-space single-threaded engine achieves \textbf{1.25$\times$--1.54$\times$ faster 16-workload geometric mean than Google \vqsort{}} on every tested microarchitecture, sweeps Intel \xsimd{} on \textbf{16/16} workloads on AMD Zen~4 and Zen~5 (\textbf{14/16--15/16} on Intel Xeon), achieves a \textbf{6/6 64-bit clean sweep including dense 64-bit random keys} on AMD Zen~3 AVX2, reaches \textbf{3.21 billion keys/s} single-threaded on Zen~5, and delivers up to \textbf{6.88$\times$} over Google \vqsort{} and \textbf{35.1$\times$} over \skasort{}. All builds are verified with zero errors under ASan, UBSan, TSan, CodeQL, and exhaustive differential fuzzing.
+
+\vspace{0.5em}
+\noindent\textbf{Keywords:} Radix sort, SIMD sorting, BMI2 \texttt{PEXT}/\texttt{PDEP}, AVX-512, AVX2, Morton Z-order codes, in-place sorting, algorithm engineering.
 \end{abstract}
 
+% ============================================================================
 \section{Introduction}
-In-memory sorting sits on the critical path of analytical databases, spatial indexing, scientific simulations, and search engines. Recent breakthroughs in SIMD comparison sorting---notably Google Highway's \texttt{VQSort}~\cite{wassenberg2022vqsort} and Intel's \texttt{x86-simd-sort}~\cite{intel2023x86simdsort}---exploit AVX2 and AVX-512 compress-store instructions and register-resident sorting networks to approach memory bandwidth limits on dense random keys. Simultaneously, in-place distribution sorters such as \texttt{IPS\textsuperscript{4}o}~\cite{axtmann2022ips4o} and \texttt{ska\_sort}~\cite{skarupke2016skasort} minimize data movement via cache-line block permutations.
+\label{sec:intro}
 
-Yet a large class of production 64-bit workloads exhibits \emph{scattered active-bit entropy}:
-\begin{itemize}
-    \item \textbf{3D Morton Z-Order Spatial Codes}~\cite{morton1966zorder}: interleaving three 7--8 bit coordinates spreads $k \in [21, 24]$ active bits across bits $[0, 62]$ with zero gaps between every coordinate bit.
-    \item \textbf{Composite SQL Keys (TPC-H / OLAP)}: bit-packed tuples $(\text{date} \parallel \text{priority} \parallel \text{region})$ leave unused padding bits between columns.
-    \item \textbf{Distributed Snowflake IDs}: a bounded time window plus shard and sequence counters concentrates $k \in [14, 22]$ active bits across three non-adjacent bitfields.
-    \item \textbf{Quantized Telemetry \& IEEE-754 Streams}: fixed-precision measurements exhibit sparse active supports after order-preserving bit bijection.
-\end{itemize}
-
-Standard radix sorters extract contiguous bit slices $(u_i \gg s) \bmod 2^r$. Even when $k = 12$ active bits are spread across all 8 bytes of a 64-bit integer, contiguous radix must inspect all 8 bytes, destroying its asymptotic advantage.
-
-\subsection{Contributions}
+In-memory sorting remains one of the most heavily executed primitives in analytical databases, spatial indexing engines, distributed log compactions, scientific simulations, and search systems. Over the past decade, algorithm engineering for modern x86-64 processors has diverged into two high-water marks:
 \begin{enumerate}
-    \item \textbf{Generalized \texttt{PEXT} Active-Bit Decomposition Theorem (Section~\ref{sec:theory}):} We formalize and prove that partitioning the exact active-bit support $\Delta$ via hardware \texttt{PDEP} yields $d = \lceil k/r \rceil$ disjoint masks whose \texttt{PEXT}-extracted digits strictly preserve total key order regardless of bit contiguity.
-    \item \textbf{Strictly $O(1)$-Space \texttt{PextRadix} Architecture (Section~\ref{sec:arch}):} We fuse speculative active-bit probing with Pass-1 histogramming, apply 64-byte cache-line block-cycle permutation, and introduce \emph{L1-Resident $O(1)$-Scratch Micro-LSD Leaf Completion} to eliminate sparse histogram scans and sort up to $k \le 24$ scattered bits with a single global RAM scatter.
-    \item \textbf{Unified \texttt{Singularity-VQ} Hybrid \& Portable Safety (Section~\ref{sec:hybrid}):} We pair \texttt{PextRadix} with a zero-spill branchless AVX2/AVX-512 vectorized Quicksort, IEEE-754 NaN-safe bijections, $(K, V)$ payload extensions, work-stealing multi-threading, and runtime \texttt{CPUID} guarding (explicitly avoiding microcoded AMD Zen 1/2 \texttt{PEXT}).
-    \item \textbf{Multi-Architecture SOTA Evaluation (Section~\ref{sec:eval}):} Reproducible 15-seed evaluations across four CPUs (AMD Zen 3 Ryzen/EPYC, Intel Granite Rapids, AMD Zen 5) and two compilers (Clang 21, MSVC 19.51), verified with ASan, UBSan, TSan, and 2,000-trial differential fuzzing.
+  \item \textbf{Vectorized comparison sorting:} Google Highway's \vqsort{}~\cite{wassenberg2022vqsort} and Intel's \xsimd{}~\cite{intel2023x86simdsort} eliminate branch mispredictions via SIMD partitioners (\texttt{vpcompressd}/\texttt{vpcompressq} or AVX2 permutation lookup tables) and register-resident sorting networks, approaching single-core DRAM bandwidth on dense uniformly distributed keys.
+  \item \textbf{In-place cache-aware distribution sorting:} \ipsfo{} and \ipsra{}~\cite{axtmann2022ips4o}, alongside \skasort{}~\cite{skarupke2016skasort}, minimize memory traffic via cache-line-aligned block-cycle permutations and multi-way partitioning.
 \end{enumerate}
 
-\section{Theoretical Foundation}
+Despite these advances, both paradigms leave substantial performance unrealized on a ubiquitous family of real-world 64-bit keys whose effective bit-entropy $k \ll 64$ is \emph{scattered across non-contiguous bit positions}:
+\begin{itemize}
+  \item \textbf{3D Morton Z-Order Spatial Codes~\cite{morton1966zorder}:} Interleaving three 7-bit or 8-bit coordinates ($x, y, z$) spreads $k \in \{21, 24\}$ active bits across bit positions $[0, 62]$, leaving invariant zero gaps between active coordinates.
+  \item \textbf{Composite OLAP / SQL Keys:} Bit-packed multi-column tuples such as $(\text{date} \parallel \text{priority} \parallel \text{region} \parallel \text{tenant})$ embed alignment padding and narrow domain columns inside a 64-bit word ($k \in [14, 24]$).
+  \item \textbf{Distributed Snowflake Identifiers:} Timestamp-window, datacenter/shard, and sequence bitfields leave invariant upper timestamp bits and padded subfields ($k \in [14, 22]$).
+  \item \textbf{Quantized Telemetry \& Finite IEEE-754 Streams:} Bounded-range sensor readings and fixed-precision floating-point streams exhibit sparse active-bit supports once mapped through an order-preserving unsigned bijection.
+\end{itemize}
+
+Standard radix sorters extract fixed contiguous slices $(u_i \gg s) \bmod 2^r$. Even when only $k = 12$ bits vary across the entire input array, spreading those 12 bits across all 8 bytes forces byte-aligned radix sort (\skasort{}, \ipsra{}) to inspect up to 8 passes or recursively split across empty bit gaps, multiplying DRAM traffic. Conversely, SIMD comparison sorters (\vqsort{}, \xsimd{}) remain information-theoretically bound by $\Omega(n \log n)$ comparisons ($\approx 20$ partitioning levels at $N = 10^6$) even when $k = 12$.
+
+At the same time, real-world workloads are heterogeneous: a general-purpose library must not sacrifice dense uniform 32-bit, dense 64-bit, floating-point, nearly-sorted, organ-pipe, or heavy-duplicate performance to win on sparse 64-bit keys.
+
+\subsection{Contributions}
+This paper makes five concrete theoretical and systems contributions:
+\begin{enumerate}
+  \item \textbf{Generalized \texttt{PEXT} Active-Bit Decomposition Theory (Section~\ref{sec:theory}):} We formalize active-bit support compression via hardware BMI2 \texttt{PEXT}/\texttt{PDEP}~\cite{intel2024sdm,amd2024apm}, proving strict order preservation, pass-count optimality ($\lceil k/r \rceil$ passes independent of bit contiguity), overflow-freedom for L1 \texttt{uint16\_t} counting leaves, loop-invariant safety of double-ended SIMD partitioning, zero-metadata block-cycle bijections, and worst-case $O(n \log n)$ / strictly $O(1)$ space guarantees.
+  \item \textbf{Strictly $O(1)$-Space \pextradix{} Architecture (Section~\ref{sec:arch}):} We combine deterministic 512-key speculative probing fused with Pass-1 histogramming, 64-byte cache-line block-cycle \texttt{PEXT-MSD} permutation, and \emph{L1-Resident $O(1)$-Scratch Micro-LSD Leaf Completion}, enabling single-global-RAM-scatter sorting for arbitrary scattered supports up to $k \le 24$ bits.
+  \item \textbf{Register-Resident \singvq{} v4.0 Hybrid Engine (Section~\ref{sec:microarch}):} For dense keys ($k > 24$) and floating-point arrays, we engineer a zero-\texttt{memcpy} register-resident 512-bit AVX-512/AVX2 Quicksort with runtime Intel/AMD \texttt{CPUID} compress-store dispatch (and explicit protection against microcoded AMD Zen~1/2 BMI2), fused \texttt{\_mm512\_mask\_max\_*} sorting networks, Green's $8\times 16$ column-sort leaves, 8-bank odd-stride L1D counting, and a native zero-bijection 512-bit \texttt{float} engine.
+  \item \textbf{Multi-Architecture SOTA Evaluation (Section~\ref{sec:eval}):} Across five distinct x86-64 server CPUs (Intel Emerald Rapids, Intel Granite Rapids, AMD Zen~5 Turin, AMD Zen~4, AMD Zen~3) plus a consumer Ryzen workstation, evaluated over 15 independent random seeds against SHA-pinned upstream Google \vqsort{}, Intel \xsimd{}, \ipsfo{}, and \skasort{}, our strictly $O(1)$-space single-threaded engine wins the 16-workload geometric mean by \textbf{1.25$\times$--1.54$\times$} over Google \vqsort{} on every tested server CPU.
+  \item \textbf{Transparent Engineering \& Open Artifact (Sections~\ref{sec:limits}--\ref{sec:conclusion}):} We document negative/reverted ablations alongside wins, state all strict-aliasing, ISA-portability, and counter-range boundaries candidly, and release the complete Apache-2.0 codebase, CI sanitizer suite, and exact benchmark logs.
+\end{enumerate}
+
+% ============================================================================
+\section{Background and Related Work}
+\label{sec:related}
+
+\paragraph{Vectorized Comparison Sorting.}
+Hoare's Quicksort~\cite{hoare1962quicksort} combined with Musser's introspective heap fallback~\cite{musser1997introsort} and Peters' pattern-defeating heuristics (\texttt{pdqsort})~\cite{peters2021pdqsort} established scalar $O(n \log n)$ worst-case baselines, while Timsort~\cite{peters2002timsort} exploits natural monotone runs. Bramas~\cite{bramassort2017} demonstrated that AVX-512 \texttt{vpcompress} instructions eliminate branch mispredictions during Quicksort partitioning and paired them with bitonic sorting networks~\cite{batcher1968sorting}. Google Highway's \vqsort{}~\cite{wassenberg2022vqsort} generalized vectorized partitioning across AVX2, AVX-512, NEON, and SVE using unrolled dual-ended loops, vector-median sampling, and register-resident sorting networks. Intel's \xsimd{}~\cite{intel2023x86simdsort} further tuned AVX-512 and AVX2 Quicksort for NumPy and PyTorch. However, all comparison sorters remain bound by $\Omega(n \log n)$ key comparisons on low-entropy scattered keys and typically do not incorporate $O(1)$-sampled natural-run adaptive merging.
+
+\paragraph{In-Place Distribution and Radix Sorting.}
+McIlroy, Bostic, and McIlroy~\cite{mcilroy1993americanflag} introduced American Flag Sort for in-place MSD radix sorting. Skarupke's \skasort{}~\cite{skarupke2016skasort} refined in-place byte-aligned radix sorting with branchless cycle chasing and zero-entropy byte skipping, though skipping applies only to \emph{entirely invariant bytes} (8 contiguous bits). Axtmann et al.~\cite{axtmann2022ips4o} introduced \ipsfo{} (In-Place Parallel Super Scalar Samplesort) and its radix variant \ipsra{}, eliminating TLB and cache-line thrashing via L1-resident block buffers and cache-line block-cycle permutations. While \ipsra{} is cache-optimal for contiguous byte digits, scattered active bits (such as 3D Morton codes~\cite{morton1966zorder} where each byte holds only 2--3 active bits) still force \ipsra{} and \skasort{} to traverse every non-constant byte.
+
+\paragraph{Hardware Bit-Manipulation (BMI2) and Sorting Networks.}
+Modern x86-64 processors (Intel Haswell+ and AMD Zen~3+) implement single-instruction hardware Parallel Bit Extract (\texttt{PEXT}) and Parallel Bit Deposit (\texttt{PDEP}) with 3-cycle latency and 1-cycle throughput~\cite{intel2024sdm,amd2024apm}. Importantly, earlier AMD Zen~1/2 processors (Family \texttt{0x17}) execute \texttt{PEXT}/\texttt{PDEP} in 18-cycle microcode, making runtime \texttt{CPUID} microarchitecture detection essential for performance portability. For small leaves, optimal comparator networks such as Batcher's bitonic sorter~\cite{batcher1968sorting} and Green's 16-wire network~\cite{knuth1998taocp3} execute entirely in SIMD registers without branches. Our work unifies hardware \texttt{PEXT}/\texttt{PDEP} active-bit compression, zero-metadata \ipsra{} block-cycle permutation, L1 micro-LSD leaf completion, adaptive run merging, and register-resident AVX-512/AVX2 comparison networks into a single strictly $O(1)$-space engine.
+
+% ============================================================================
+\section{Theoretical Foundations}
 \label{sec:theory}
 
-Let $A = (x_0, \dots, x_{n-1}) \in \mathbb{Z}_w^n$ ($w \in \{32, 64\}$) with order-preserving unsigned bijection $u_i = \phi(x_i) \in [0, 2^w)$ (e.g., $u_i = x_i \oplus 2^{w-1}$ for two's-complement signed integers, or IEEE-754 sign-magnitude flip for finite floating-point numbers). Define the \emph{exact active-bit support mask} and \emph{fixed invariant mask}:
-\begin{equation}
-\Delta = \bigvee_{i=1}^{n-1} (u_i \oplus u_0), \qquad F = u_0 \wedge \neg \Delta, \qquad k = \operatorname{popcnt}(\Delta) \in \{0, \dots, w\}.
-\end{equation}
+Let $A = (x_0, \dots, x_{n-1}) \in \mathbb{Z}_w^n$ ($w \in \{32, 64\}$) be an array of $w$-bit keys, and let $\phi : \mathbb{Z}_w \to \{0, \dots, 2^w - 1\}$ be a strictly order-preserving bijection into unsigned $w$-bit integers (specifically, $u_i = \phi(x_i) = x_i \oplus 2^{w-1}$ for two's-complement signed integers, or the IEEE-754 sign-magnitude involution of Theorem~\ref{thm:ieee} for finite floating-point keys).
 
-\begin{theorem}[Order-Preserving \texttt{PEXT} Active-Bit Decomposition]
-Let $\operatorname{PEXT}(u, m)$ pack the bits of $u$ at the set positions of mask $m$ into the lowest $\operatorname{popcnt}(m)$ bits in ascending significance order, and let $\operatorname{PDEP}(v, m)$ be its inverse on $\operatorname{supp}(m)$. Partition $\Delta$ into $d = \lceil k/r \rceil$ disjoint masks
-\[
-\Delta_p = \operatorname{PDEP}\!\left((2^{w_p} - 1) \ll o_p,\; \Delta\right), \qquad p \in \{0, \dots, d-1\},
-\]
-where $\sum_{p=0}^{d-1} w_p = k$, $w_p \le r$, and $o_p = \sum_{j<p} w_j$. Then:
+\begin{definition}[Active-Bit Support and Fixed Invariant Mask]
+\label{def:support}
+Given unsigned keys $u_0, \dots, u_{n-1} \in [0, 2^w)$, define the \emph{exact active-bit support mask} $\Delta$, the \emph{fixed invariant mask} $F$, and the \emph{active-bit cardinality} $k$ by:
+\begin{equation}
+  \Delta = \bigvee_{i=1}^{n-1} (u_i \oplus u_0), \qquad
+  F = u_0 \wedge (\neg \Delta), \qquad
+  k = \popcnt(\Delta) \in \{0, 1, \dots, w\}.
+\end{equation}
+Let $\supp(m) = \{j \in \{0, \dots, w-1\} : (m \gg j) \wedge 1 = 1\}$ denote the set of active bit positions in mask $m$.
+\end{definition}
+
+For any word $u$ and mask $m$, the hardware instruction $\PEXT(u, m)$ extracts the bits of $u$ at indices $\supp(m)$ and packs them contiguously into bit positions $\{0, \dots, \popcnt(m)-1\}$ while preserving their relative MSB-to-LSB order. Its right-inverse $\PDEP(v, m)$ scatters the lowest $\popcnt(m)$ bits of $v$ back into $\supp(m)$ and clears all bits outside $\supp(m)$.
+
+\begin{theorem}[Order-Preserving \texttt{PEXT} Active-Bit Decomposition \& Pass-Count Optimality]
+\label{thm:pext}
+For any radix width $r \ge 1$ and active-bit support $\Delta$ with $k = \popcnt(\Delta) \ge 1$, partition $[0, k)$ into $d = \lceil k/r \rceil$ contiguous rank intervals $[o_p, o_p + w_p)$ with $1 \le w_p \le r$, $o_0 = 0$, $o_p = \sum_{j=0}^{p-1} w_j$, and $\sum_{p=0}^{d-1} w_p = k$. Define the $d$ pairwise-disjoint pass masks:
+\begin{equation}
+  \Delta_p = \PDEP\!\left((2^{w_p} - 1) \ll o_p,\; \Delta\right), \qquad p \in \{0, \dots, d-1\}.
+\end{equation}
+Then:
 \begin{enumerate}
-    \item \textbf{Bijection:} $u_i = F \mid \bigvee_{p=0}^{d-1} \operatorname{PDEP}(\operatorname{PEXT}(u_i, \Delta_p), \Delta_p)$ for all $i$.
-    \item \textbf{Strict Order Preservation:} $x_i < x_j$ if and only if the base-$2^r$ digit tuple
-    \[
-    \big(\operatorname{PEXT}(u_i, \Delta_{d-1}), \dots, \operatorname{PEXT}(u_i, \Delta_0)\big) <_{\mathrm{lex}} \big(\operatorname{PEXT}(u_j, \Delta_{d-1}), \dots, \operatorname{PEXT}(u_j, \Delta_0)\big).
-    \]
-    \item \textbf{Pass-Count Optimality:} Both LSD and MSD \texttt{PEXT}-radix execute at most $\lceil k/r \rceil$ radix passes (versus $\lceil w/r \rceil$ for contiguous radix) in $O(n \lceil k/r \rceil)$ time and $O(\frac{n}{B} \lceil k/r \rceil)$ cache-line transfers.
+  \item \textbf{Exact Bijection:} For every $i \in \{0, \dots, n-1\}$,
+  \[
+    u_i = F \;\vee\; \bigvee_{p=0}^{d-1} \PDEP\!\big(\PEXT(u_i, \Delta_p),\, \Delta_p\big).
+  \]
+  \item \textbf{Strict Order Preservation:} For all $i, j \in \{0, \dots, n-1\}$, $x_i < x_j$ if and only if
+  \[
+    \big(\PEXT(u_i, \Delta_{d-1}), \dots, \PEXT(u_i, \Delta_0)\big)
+    \; <_{\mathrm{lex}} \;
+    \big(\PEXT(u_j, \Delta_{d-1}), \dots, \PEXT(u_j, \Delta_0)\big).
+  \]
+  \item \textbf{Pass-Count \& I/O Optimality:} Both LSD and MSD \pextradix{} execute at most $d = \lceil k/r \rceil$ radix passes (versus up to $\lceil w/r \rceil$ for contiguous radix) in $O(n \lceil k/r \rceil)$ word-RAM time and $O\!\left(\frac{n}{B}\lceil k/r \rceil\right)$ cache-line transfers (for cache-line width $B$ keys), strictly independent of the physical positions of $\supp(\Delta)$ inside the $w$-bit word.
 \end{enumerate}
 \end{theorem}
 
 \begin{proof}
-Since $u_i \oplus u_j = (u_i \oplus u_0) \oplus (u_j \oplus u_0) \subseteq \Delta$, the most significant bit position $b^*$ where $u_i$ and $u_j$ differ satisfies $b^* \in \operatorname{supp}(\Delta)$. Because the masks $\Delta_0, \dots, \Delta_{d-1}$ partition $\operatorname{supp}(\Delta)$ into strictly ordered non-overlapping rank intervals, $b^*$ lies in a unique mask $\Delta_{p^*}$ while all bits in $\Delta_p$ for $p > p^*$ are identical between $u_i$ and $u_j$. Within $\Delta_{p^*}$, $\operatorname{PEXT}$ preserves relative bit order, so the highest differing bit in $\operatorname{PEXT}(u_i, \Delta_{p^*})$ versus $\operatorname{PEXT}(u_j, \Delta_{p^*})$ has the exact same direction as bit $b^*$. Hence lexicographic order of the $d$-tuple coincides identically with $u_i < u_j \iff x_i < x_j$.
+For every bit position $b \notin \supp(\Delta)$, $(u_i \oplus u_0)_b = 0$ for all $i$, so $(u_i)_b = (u_0)_b = F_b$ is invariant across $A$. Because $(2^{w_p}-1) \ll o_p$ partitions $\{0, \dots, k-1\}$ into disjoint intervals, the masks $\Delta_0, \dots, \Delta_{d-1}$ partition $\supp(\Delta)$ such that for every $p < q$, $\max \supp(\Delta_p) < \min \supp(\Delta_q)$. Applying $\PDEP(\PEXT(u_i, \Delta_p), \Delta_p)$ isolates the bits of $u_i$ in $\supp(\Delta_p)$; taking their bitwise OR with $F$ reconstructs every bit of $u_i$, establishing~(1).
+
+For~(2), suppose $x_i \ne x_j$, hence $u_i \ne u_j$. Let $b^*$ be the most significant bit position where $(u_i)_{b^*} \ne (u_j)_{b^*}$. Since $(u_i \oplus u_j)_{b^*} = (u_i \oplus u_0)_{b^*} \oplus (u_j \oplus u_0)_{b^*} = 1$, at least one of $(u_i \oplus u_0)_{b^*}$ or $(u_j \oplus u_0)_{b^*}$ equals $1$, so $b^* \in \supp(\Delta)$. Thus $b^*$ belongs to a unique mask $\Delta_{p^*}$. All bits in $\Delta_p$ for $p > p^*$ satisfy $b > b^*$ and are therefore identical in $u_i$ and $u_j$, yielding $\PEXT(u_i, \Delta_p) = \PEXT(u_j, \Delta_p)$ for all $p > p^*$. Within $\Delta_{p^*}$, $\PEXT$ strictly preserves relative MSB-to-LSB bit order; hence the most significant differing bit between $\PEXT(u_i, \Delta_{p^*})$ and $\PEXT(u_j, \Delta_{p^*})$ is the image of $b^*$ with identical polarity. Consequently, $x_i < x_j \iff u_i < u_j \iff (u_i)_{b^*} < (u_j)_{b^*}$, which holds iff the base-$2^r$ digit tuple is lexicographically smaller.
+
+For~(3), each digit $\PEXT(u_i, \Delta_p) \in [0, 2^{w_p}) \subseteq [0, 2^r)$ is computed in $O(1)$ hardware cycles via a single \texttt{PEXT} instruction. Performing $d = \lceil k/r \rceil$ linear histogram-and-scatter passes processes $n$ keys per pass in $O(n \lceil k/r \rceil)$ time and $O(\frac{n}{B}\lceil k/r \rceil)$ sequential cache-line transfers (provided $2^r$ write buffers fit in cache).
 \end{proof}
 
 \begin{lemma}[Overflow-Proof L1 \texttt{uint16\_t} Counting Leaf]
-For any sub-bucket of cardinality $n \le 2^{16}-1 = 65{,}535$ with remaining active support $k_{\mathrm{rem}} \le 13$, a stack-allocated \texttt{uint16\_t} histogram of $2^{k_{\mathrm{rem}}} \le 8{,}192$ bins ($\le 16$~KB) cannot overflow, since $\sum_{b} c[b] = n \le 65{,}535$.
+\label{lem:u16}
+For any sub-bucket of cardinality $n_b \le 2^{16}-1 = 65{,}535$ with remaining active support $k_{\mathrm{rem}} \le 13$, a stack-allocated \texttt{uint16\_t} histogram of $2^{k_{\mathrm{rem}}} \le 8{,}192$ bins ($\le 16$~KB, fitting within a 32~KB L1 data cache) cannot overflow, since $\sum_{v=0}^{2^{k_{\mathrm{rem}}}-1} c[v] = n_b \le 65{,}535$.
 \end{lemma}
 
-\section{System Architecture \& Silicon Optimizations}
+\begin{theorem}[Loop-Invariant Safety of Register-Resident Double-Ended SIMD Partitioning]
+\label{thm:partition}
+Let $L$ be the SIMD lane width ($L = 16$ for AVX-512 \texttt{int32\_t}; $L = 8$ for AVX2 \texttt{int32\_t} or AVX-512 \texttt{int64\_t}), and let $U \ge 2$ be the unroll factor so each loop step processes $UL$ elements. For every array $A[0 \dots n-1]$ with $n \ge 3UL$ and every pivot $p$, the double-ended register-resident partitioner with pre-loaded edge vectors $(e_0, \dots, e_{2U-1})$ terminates, accesses no out-of-bounds memory, preserves the exact multiset of $A$, and returns $s \in [0, n]$ partitioning $A[0 \dots s-1]$ and $A[s \dots n-1]$ according to the pivot predicate.
+\end{theorem}
+
+\begin{proof}
+Initialize write cursors $w_L = 0$, $w_R = n$ and read cursors $r_L = UL$, $r_R = n - UL$ after loading $A[0 \dots UL-1]$ into $U$ left staging registers and $A[n-UL \dots n-1]$ into $U$ right staging registers. Define free-space gaps $F_L = r_L - w_L$ and $F_R = w_R - r_R$. Initially, $F_L = UL$, $F_R = UL$, $F_L + F_R = 2UL$, and $r_L \le r_R$ (since $n \ge 3UL \implies UL \le n - UL$).
+
+\emph{Inductive Step:} While $r_L + UL \le r_R$, the loop selects the side with smaller free gap: since $F_L + F_R = 2UL$, $\min(F_L, F_R) \le UL$ and $\max(F_L, F_R) \ge UL$. Loading $UL$ elements from the chosen side advances its read cursor by $UL$, so immediately prior to storing, both $F_L' \ge UL$ and $F_R' \ge UL$ hold simultaneously and $w_R - w_L = F_L' + F_R' + (r_R' - r_L') \ge 2UL$. For each of the $U$ vectors $v_t$ ($t = 0, \dots, U-1$) containing $k_t \in [0, L]$ left-predicate elements, writing $L$ lanes to $[w_L, w_L+L)$ and $[w_R-L, w_R)$ stays strictly inside $[w_L, r_L')$ and $[r_R', w_R)$ with disjoint footprints because $w_L + L \le r_L' \le r_R' \le w_R - L$. Advancing $w_L \leftarrow w_L + k_t$ and $w_R \leftarrow w_R - (L - k_t)$ decrements $F_L + F_R$ by $L$ per vector, restoring $F_L + F_R = 2UL$ and $F_L, F_R \ge 0$ after all $U$ vectors complete.
+
+\emph{Termination \& Masked Flush:} When $r_R - r_L = \mathrm{rem} < UL$, the remaining $\mathrm{rem}$ unread elements are loaded directly into tail vector registers using masked loads (zero \texttt{memcpy}), freeing the center gap so $w_R - w_L = 2UL + \mathrm{rem}$. Flushing the $2U$ pre-loaded edge vectors plus the masked tail vectors partitions every element exactly once with strictly disjoint stores (the final vector uses a masked compress-store or stack temporary whenever $w_R - w_L < 2L$), ending with $w_L = w_R = s$.
+\end{proof}
+
+\begin{theorem}[Zero-Metadata Bijection in \ipsra{} Block-Cycle Permutation]
+\label{thm:ips2ra}
+Partition $[0, n)$ into bucket intervals $[s_b, e_b)$ of size $c_b$ and aligned $B$-element cache-line blocks $[mB, (m+1)B)$. Define each bucket's aligned interior block range $[\mathrm{fb}_b, \mathrm{eb}_b)$ where $\mathrm{fb}_b = \lceil s_b / B \rceil$, $\mathrm{eb}_b = \lfloor e_b / B \rfloor$, and $T = \sum_{b} \max(0, \mathrm{eb}_b - \mathrm{fb}_b)$. Then:
+\begin{enumerate}
+  \item Phase~A flushes exactly $T$ homogeneous $B$-element blocks into slots $[0, T)$ and saves at most $2B-2$ boundary elements per bucket into a fixed $O(1)$ overflow buffer.
+  \item In Phase~B1, the number of boundary slots in $[0, T)$ equals the number of interior slots in $[T, \lfloor n/B \rfloor)$, and every evacuation chain starting from a boundary slot $m < T$ terminates at a unique interior slot $\ge T$ without cycling.
+  \item After Phase~B2 resolves remaining cycles inside $[0, T)$, every interior slot $[\mathrm{fb}_b, \mathrm{eb}_b)$ holds a homogeneous block of bucket $b$, requiring \emph{zero} auxiliary block-owner array.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Since $c_b - \max(0, \mathrm{eb}_b - \mathrm{fb}_b)B \le 2(B-1)$, Phase~A produces exactly $\max(0, \mathrm{eb}_b - \mathrm{fb}_b)$ full blocks per bucket, totaling $T$ blocks written consecutively into $[0, T)$. Because every key in a flushed block shares bucket digit $b$, inspecting the first key \texttt{block[0]} recovers owner $b$ with zero metadata. Let $I_{<T}, I_{\ge T}$ denote interior slot counts below and at/above $T$, and $B_{<T}$ denote boundary slots in $[0, T)$. Then $I_{<T} + I_{\ge T} = T = I_{<T} + B_{<T}$, hence $B_{<T} = I_{\ge T}$. Maintaining the invariant that $[\mathrm{fb}_b, \mathrm{next}_b)$ is finalized for all $b$, every Phase~B1 evacuation places a block from a boundary slot $m < T$ into $\mathrm{dst} = \mathrm{next}_{tb}\text{++}$, which is never a boundary slot and never previously finalized; thus chains are acyclic and terminate bijectively at distinct interior slots $\ge T$. Once all $I_{\ge T}$ slots are filled, all remaining unplaced interior slots lie in $[0, T)$ and form a finite permutation resolved in-place by Phase~B2. Phase~C restores the $\le 2B-2$ boundary elements per bucket.
+\end{proof}
+
+\begin{theorem}[IEEE-754 Order-Preserving Involution and Zero-Bijection Fast Path]
+\label{thm:ieee}
+After segregating any IEEE-754 \texttt{NaN} values to the suffix $[n_{\mathrm{valid}}, n)$, the bit-level map $f(v) = v \oplus (\ashr(v, w-1) \wedge (2^{w-1}-1))$ is a strictly order-preserving involution ($f(f(v)) = v$) on all finite numbers and $\pm\infty$ with $-0.0 < +0.0$. Furthermore, if a single read-only SIMD scan confirms zero \texttt{NaN} values and zero $-0.0$ values (or treats $\pm 0.0$ equivalently under IEEE total ordering), native IEEE-754 SIMD comparisons (\texttt{\_mm512\_cmp\_ps\_mask}, \texttt{\_mm512\_min\_ps}/\texttt{max\_ps}) sort the array directly with zero memory-write bijection passes.
+\end{theorem}
+
+\begin{proof}
+For $v \ge +0.0$ (sign bit $0$), $\ashr(v, w-1) = 0$ so $f(v) = v$, preserving IEEE-754 ascending order. For $v \le -0.0$ (sign bit $1$), $\ashr(v, w-1) = -1$ flips all $w-1$ magnitude bits while preserving sign bit $1$, reversing two's-complement integer order to match IEEE-754 negative order; applying $f$ twice cancels the XOR mask since sign bit $w-1$ is invariant. On clean finite inputs without \texttt{NaN} or $-0.0$, IEEE-754 hardware $<$ forms a strict weak order isomorphic to total order, so native vector min/max and compare instructions preserve exact sortedness without modifying elements prior to sorting.
+\end{proof}
+
+\begin{corollary}[Complexity and Strict $O(1)$-Space Bounds]
+\label{cor:bounds}
+Combining Theorems~\ref{thm:pext}--\ref{thm:ieee} with Musser's introspective heap fallback (triggered after $\lfloor \log_2 n \rfloor + 1$ unbalanced partitions) yields the asymptotic guarantees summarized in Table~\ref{tab:complexity}. In particular, both \pextradix{} ($O(1)$ mode) and \singvq{} execute in \textbf{worst-case $O(n \log n)$ time} and \textbf{strictly $O(1)$ auxiliary heap space} (bounded stack recursion $O(\log n)$ plus fixed-size thread-local L1/L2 scratch buffers independent of $n$).
+\end{corollary}
+
+\begin{table}[t]
+\centering
+\caption{Proven asymptotic time, auxiliary space, and stability guarantees of the \singsort{} v4.0 engines.}
+\label{tab:complexity}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Engine} & \textbf{Best-Case} & \textbf{Average-Case} & \textbf{Worst-Case} & \textbf{Aux.\ Space / Stable} \\
+\midrule
+\texttt{Singularity-VQ} (CMP) & $\Theta(n)$ (adaptive runs) & $\Theta(n \log n)$ / $\Theta(n(1+H))$ & $O(n \log n)$ & $O(\log n)$ stack / No \\
+\texttt{PextRadix} ($O(1)$ / KEY) & $\Theta(n)$ ($k \le 12$ or runs) & $\Theta(n \lceil k/r \rceil)$ & $O(n \log n)$ & Strictly $O(1)$ / No \\
+\texttt{PextRadix-LSD} (Stable) & $\Theta(n)$ & $\Theta(n \lceil k/r \rceil)$ & $O(n \lceil w/r \rceil)$ & $O(n)$ buffer / \textbf{Yes} \\
+\texttt{Singularity-PAR4} (4T) & $\Theta(n)$ & $\Theta(\frac{n \log n}{P} + \frac{n}{B})$ & $O(n \log n)$ & Strictly $O(1)$ / No \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Algorithmic Architecture: \pextradix{} and \singvq{} v4.0}
 \label{sec:arch}
 
-\subsection{Speculatively Fused Probe + Pass-1 Histogram}
-A naive implementation requires one full-array pass to compute $\Delta$ and a second pass to build the Pass-1 histogram. Instead, \texttt{PextRadix} takes a deterministic 512-key strided $O(1)$ sample to estimate $\hat{\Delta}$ ($\sim 200$~ns), derives the speculative top mask $\hat{\Delta}_{d-1}$, and computes exact $(\text{sorted}, \text{reversed}, \Delta)$ simultaneously with a 4$\times$-unrolled Pass-1 histogram in a \emph{single} RAM read. If an adversarial rare bit appears outside the 512-key sample ($\Delta \ne \hat{\Delta}$), the exact mask $\Delta$ is rebuilt cleanly, preserving 100\% correctness.
+Figure~\ref{fig:arch} illustrates the unified entropy-aware routing architecture of \singsort{} v4.0. Rather than relying on a single rigid pass structure, the router classifies every input in $O(1)$ or a single fused streaming pass and dispatches it to the asymptotically and microarchitecturally optimal engine.
 
-\subsection{L1-Resident $O(1)$-Scratch Micro-LSD Leaf Completion}
-For $k \in [19, 24]$ at $N = 10^6$, a single 8-bit global \texttt{PEXT-MSD} pass leaves buckets of average size $n \approx 3{,}906$ ($\approx 31$~KB, fitting completely inside a 32~KB L1 data cache) with $k_{\mathrm{rem}} \in [11, 16]$. Using a 1-pass \texttt{uint16\_t} counting sort for $k_{\mathrm{rem}} = 13$ requires zeroing and scanning $8{,}192$ bins (16~KB) per bucket ($4$~MB of mostly empty bin scans across 256 buckets).
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=6mm and 7mm,
+  box/.style={rectangle, rounded corners=3pt, draw=NavyBlue!85, fill=SoftBg,
+              thick, align=center, font=\footnotesize, minimum height=9mm, inner sep=4pt},
+  decision/.style={rectangle, rounded corners=3pt, draw=AccentTeal!90, fill=AccentTeal!8,
+                   thick, align=center, font=\footnotesize\bfseries, minimum height=8mm, inner sep=4pt},
+  leaf/.style={rectangle, rounded corners=3pt, draw=AccentAmber!90, fill=AccentAmber!10,
+               thick, align=center, font=\footnotesize, minimum height=9mm, inner sep=4pt},
+  arr/.style={-{Latex[length=2.2mm]}, thick, draw=SlateGray}
+]
+  \node[box, minimum width=4.6cm] (input) {\textbf{Input Array} $A[0 \dots n-1]$\\(\texttt{i32}, \texttt{i64}, \texttt{u32}, \texttt{u64}, \texttt{float}, \texttt{double})};
 
-Our v3 engine resolves this by routing buckets with $k_{\mathrm{rem}} \in [9, 16]$ and $256 \le n \le 4{,}096$ to a \emph{2-pass L1-resident Micro-LSD} using a fixed $O(1)$ 32~KB thread-local scratch buffer. Splitting $k_{\mathrm{rem}}$ evenly into $w_0 = \lfloor k_{\mathrm{rem}}/2 \rfloor \le 8$ and $w_1 = \lceil k_{\mathrm{rem}}/2 \rceil \le 8$ reduces the combined histogram to at most $1$~KB (16 cache lines) and executes two 100\% branchless L1 scatter passes landing directly back in the input array with zero final \texttt{memcpy}. This extends single-global-pass strictly $O(1)$-space sorting from $k \le 21$ to $k \le 24$.
+  \node[decision, below=6mm of input, minimum width=5.6cm] (guard)
+    {$O(1)$ Adaptive Order Guard (31 Strided Pairs)\\+ Runtime \texttt{CPUID} Dispatch (AVX-512 / AVX2 / Fast BMI2)};
 
-\subsection{AVX-512 Zero-Skip \& Prefetched Block-Cycle Permutation}
-For large dense buckets ($4{,}096 < n \le 65{,}535$, e.g., $N = 10^7$ Morton codes), \texttt{pext\_single\_pass\_u16\_64} uses single-instruction AVX-512BW \texttt{\_mm512\_cmpneq\_epi16\_mask} to scan 32 histogram bins at once and AVX-512 \texttt{ZMM} 64-byte fills. Top-level in-place partitioning executes zero-metadata 64-byte cache-line block-cycle swaps with \texttt{\_mm\_prefetch} lookahead on the subsequent bucket write slot.
+  \node[leaf, left=9mm of guard, minimum width=3.4cm] (runs)
+    {\textbf{Linear-Time Path}\\Sorted / Reversed /\\Budgeted Insertion /\\AVX2 Bitonic Merge};
 
-\section{Unified Hybrid Engine (\texttt{Singularity-VQ}) \& Hardware Safety}
-\label{sec:hybrid}
+  \node[decision, below=7mm of guard, minimum width=6.2cm] (probe)
+    {Speculative 512-Key Sample $\hat{\Delta}$ + Fused Single-Pass\\Exact $(\min,\max,\Delta)$ \& Pass-1 Histogram};
 
-When $k > 24$ (dense uniform random keys) or inputs contain heavy duplicates, comparison-based vectorized Quicksort outperforms multi-pass MSD radix. Our v3 \texttt{Singularity-VQ} engine resolves three bottlenecks:
+  \node[box, below left=8mm and -16mm of probe, minimum width=3.8cm] (fast1)
+    {\textbf{1-Pass Fast Path}\\Span $< 2048$ (8-Bank L1D)\\or $k \le 12$ (\texttt{PEXT}/\texttt{PDEP})};
+
+  \node[box, below=8mm of probe, minimum width=4.1cm] (pextmsd)
+    {\textbf{\pextradix{} ($13 \le k \le 24$)}\\8-Bit \texttt{PEXT-MSD} 64B Blocks\\+ L1 Micro-LSD ($k_{\mathrm{rem}} \le 16$)};
+
+  \node[box, below right=8mm and -16mm of probe, minimum width=3.9cm] (singvq)
+    {\textbf{\singvq{} v4.0 ($k > 24$)}\\Register-Resident ZMM/YMM\\Zero-\texttt{memcpy} Partitioner};
+
+  \node[leaf, below=7mm of singvq, minimum width=3.9cm] (leaves)
+    {\textbf{Zero-Spill Vector Leaves}\\Fused \texttt{vpmaxsd} Bitonic\\+ Green's $8{\times}16$ Column-Sort};
+
+  \draw[arr] (input) -- (guard);
+  \draw[arr] (guard) -- node[above, font=\scriptsize]{Ordered / $\le 32$ runs} (runs);
+  \draw[arr] (guard) -- node[right, font=\scriptsize]{General input} (probe);
+  \draw[arr] (probe) -- (fast1);
+  \draw[arr] (probe) -- (pextmsd);
+  \draw[arr] (probe) -- (singvq);
+  \draw[arr] (singvq) -- (leaves);
+  \draw[arr] (pextmsd.south east) |- node[below, near end, font=\scriptsize]{Small buckets ($n_b \le 256$)} (leaves.west);
+\end{tikzpicture}
+\caption{Unified entropy-aware dispatch architecture of \pextradix{} and \singvq{} v4.0. All primary paths execute in strictly $O(1)$ auxiliary space with worst-case $O(n \log n)$ fallback.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Speculatively Fused Probe and Pass-1 Histogram}
+A naive implementation of Theorem~\ref{thm:pext} requires two full DRAM reads before scattering a single element: Pass~0 to compute $\Delta = \bigvee_i (u_i \oplus u_0)$, and Pass~1 to accumulate the top-digit histogram $H[\PEXT(u_i, \Delta_{d-1})]$. At $N = 10^7$ (80~MB), this extra DRAM pass adds 5--8~ms of pure memory bandwidth overhead.
+
+\pextradix{} eliminates Pass~0 via \emph{speculative fusion} (Algorithm~\ref{alg:pext}):
 \begin{enumerate}
-    \item \textbf{Zero-Spill 4$\times$-Unrolled Branchless Partitioner:} Edge staging blocks are saved to a 256-byte stack buffer prior to the partition loop, freeing 8 YMM registers to eliminate compiler spills. Pointer selection uses branchless \texttt{cmov} arithmetic, a compact 2~KB \texttt{uint8\_t} permutation LUT (4$\times$ smaller than 8~KB \texttt{int32\_t} tables), hardware \texttt{popcnt}, and native single-instruction \texttt{\_mm512\_mask\_compressstoreu} under AVX-512.
-    \item \textbf{Vectorized 3-Vector Pivot \& Duplicate Peeling:} A 24-sample (3-cache-line) AVX2 median-of-3 detector identifies heavy duplicates at zero extra cost and immediately peels \texttt{== pivot} elements in one vectorized sweep.
-    \item \textbf{Runtime \texttt{CPUID} Safety Dispatch:} Before entering BMI2 kernels, \texttt{cpu\_dispatch.hpp} verifies OS \texttt{XCR0} state, AVX2, and \emph{fast hardware BMI2} (Intel Haswell+ or AMD Family $\ge \texttt{0x19}$ Zen 3+), explicitly excluding AMD Zen 1/2 (Family \texttt{0x17}) where \texttt{PEXT}/\texttt{PDEP} are 18-cycle microcode instructions.
+  \item Sample 512 evenly-spaced keys in $O(1)$ time ($\approx 200$~ns) to compute the speculative active mask $\hat{\Delta}$ and speculative top-8-bit mask $\hat{\Delta}_{\mathrm{top}} = \PDEP(255 \ll (\hat{k}-8), \hat{\Delta})$.
+  \item In a \emph{single} 4$\times$-unrolled streaming pass over $A[0 \dots n-1]$, simultaneously compute exact sorted/reversed flags, exact $\Delta = \bigvee_i (u_i \oplus u_0)$, and the 256-bin histogram $H[\PEXT(u_i, \hat{\Delta}_{\mathrm{top}})]$.
+  \item Verify exactness: if $\Delta = \hat{\Delta}$ (which holds with probability $> 1 - 2^{-512}$ on non-adversarial inputs and in 100\% of uniform/real-world tests), Pass-1 histogramming is already complete at zero extra RAM cost. If an adversarial rare bit appears outside the 512-key sample ($\Delta \ne \hat{\Delta}$), \pextradix{} discards $H$ and cleanly recomputes the exact top-mask histogram, guaranteeing 100\% correctness on all adversarial inputs.
 \end{enumerate}
 
+\subsection{L1-Resident $O(1)$-Scratch Micro-LSD Leaf Completion}
+Consider a 64-bit workload with $k \in [19, 24]$ scattered active bits (such as 3D Morton codes with 7--8 bits per axis) at $N = 10^6$ (8~MB). After one global 8-bit \texttt{PEXT-MSD} block-cycle scatter into 256 buckets, each bucket averages $n_b \approx 3{,}906$ elements ($\approx 31$~KB, fitting completely inside a 32~KB L1 data cache) with $k_{\mathrm{rem}} = k - 8 \in [11, 16]$ remaining active bits.
+
+A naive single-pass \texttt{uint16\_t} counting leaf (Lemma~\ref{lem:u16}) for $k_{\mathrm{rem}} = 13$ must zero and scan $2^{13} = 8{,}192$ bins (16~KB) per bucket---totaling $256 \times 16\text{ KB} = 4$~MB of mostly empty bin scans---and cannot handle $k_{\mathrm{rem}} \in [14, 16]$ inside L1 at all.
+
+\pextradix{} resolves this via \emph{L1-Resident $O(1)$-Scratch Micro-LSD Leaf Completion}:
+\begin{itemize}
+  \item Whenever a sub-bucket satisfies $k_{\mathrm{rem}} \in [9, 16]$ and $256 \le n_b \le 8{,}192$, we partition $\Delta_{\mathrm{rem}}$ evenly into two masks $\Delta_0, \Delta_1$ of widths $w_0 = \lfloor k_{\mathrm{rem}}/2 \rfloor \le 8$ and $w_1 = \lceil k_{\mathrm{rem}}/2 \rceil \le 8$.
+  \item Both histograms together occupy at most $2 \times 256 \times 2 = 1$~KB (16 cache lines), accumulated in one fused L1 pass.
+  \item Two 100\% branchless L1 scatter passes alternate between the bucket slice $A[s_b \dots e_b-1]$ and a fixed $O(1)$ thread-local scratch buffer, landing directly back in $A[s_b \dots e_b-1]$ with \emph{zero final \texttt{memcpy}}.
+\end{itemize}
+This extends single-global-RAM-scatter strictly $O(1)$-space sorting from $k \le 21$ to $k \le 24$ and eliminates up to 34\% of latency on 1M 21-bit and 24-bit 3D Morton codes. For larger buckets ($8{,}192 < n_b \le 65{,}535$, e.g., $N = 10^7$ Morton codes), \pextradix{} uses single-instruction AVX-512BW \texttt{\_mm512\_cmpneq\_epi16\_mask} to skip 32 empty histogram bins per cycle and ZMM 64-byte fills. Similarly, for 32-bit arrays with $n \le 8{,}192$ and $k \le 24$, we apply a branchless 2-pass 12+12-bit L1/L2 Micro-LSD (\texttt{micro\_lsd2\_12bit\_i32}).
+
+\begin{algorithm}[t]
+\caption{\texttt{PextRadix-InPlace-O1}$(A, n)$ --- Strictly $O(1)$-Space Scattered-Entropy 64-Bit Sort}
+\label{alg:pext}
+\begin{algorithmic}[1]
+\Require Array $A[0 \dots n-1]$ of 64-bit signed keys; fast hardware BMI2 verified via \texttt{CPUID}.
+\If{$n \le 256$} \Return \Call{SingularityVQ-Leaf}{$A, n$} \EndIf
+\If{\Call{AdaptiveOrderGuard}{$A, n$}} \Return \Comment{$O(1)$ 31-pair sample $\to$ $O(n)$ runs/reverse} \EndIf
+\State Sample 512 strided keys to compute $\hat{\Delta} = \bigvee (u_s \oplus u_0)$ and $\hat{k} = \popcnt(\hat{\Delta})$
+\State $\hat{\Delta}_{\mathrm{top}} \gets \PDEP(255 \ll \max(0, \hat{k}-8),\, \hat{\Delta})$
+\State Single fused pass over $A$: compute exact $(\text{sorted}, \text{rev}, \Delta)$ and $H[\PEXT(u_i, \hat{\Delta}_{\mathrm{top}})]$
+\If{$\text{sorted}$} \Return \EndIf
+\If{$\text{rev}$} \Call{ReverseInPlace}{$A, n$}; \Return \EndIf
+\State $k \gets \popcnt(\Delta)$; \quad $F \gets u_0 \wedge (\neg \Delta)$
+\If{$k = 0$} \Return \EndIf
+\If{$k \le 12$} \Comment{Single-pass 16~KB stack count + AVX-512/AVX2 zero-skip + \texttt{PDEP} fill}
+  \State \Return \Call{PextSinglePassCount}{$A, n, \Delta, F$}
+\EndIf
+\If{$k > 24$} \Comment{Dense high-entropy keys: delegate to vectorized comparison engine}
+  \State \Return \Call{SingularityVQ-64}{$A, n$}
+\EndIf
+\State $\Delta_{\mathrm{top}} \gets \PDEP(255 \ll (k-8),\, \Delta)$; \quad $\Delta_{\mathrm{rem}} \gets \Delta \wedge (\neg \Delta_{\mathrm{top}})$
+\If{$\Delta \ne \hat{\Delta}$} Recompute exact histogram $H[\PEXT(u_i, \Delta_{\mathrm{top}})]$ \EndIf
+\State Partition $A[0 \dots n-1]$ in-place into 256 buckets $[s_b, e_b)$ via zero-metadata 64B block-cycle \ipsra{} (Theorem~\ref{thm:ips2ra}) using digit $\PEXT(u_i, \Delta_{\mathrm{top}})$
+\For{each non-empty bucket $b \in \{0, \dots, 255\}$ with $n_b = e_b - s_b > 1$}
+  \If{$n_b \le 256$} \Call{SingularityVQ-Leaf}{$A+s_b, n_b$}
+  \ElsIf{$k - 8 \in [9, 16]$ \textbf{and} $n_b \le 8{,}192$} \Comment{2-pass L1 Micro-LSD ($O(1)$ TLS scratch)}
+    \State \Call{PextMicroLSD-L1}{$A+s_b, n_b, \Delta_{\mathrm{rem}}$}
+  \ElsIf{$k - 8 \le 13$ \textbf{and} $n_b \le 65{,}535$} \Comment{Overflow-proof \texttt{uint16\_t} leaf (Lemma~\ref{lem:u16})}
+    \State \Call{PextSinglePassU16}{$A+s_b, n_b, \Delta_{\mathrm{rem}}$}
+  \Else
+    \State Recurse on $(A+s_b, n_b, \Delta_{\mathrm{rem}})$
+  \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Strictly $O(1)$-Space Parallel Extension and Key-Value Payloads}
+For multi-threaded workloads ($N \ge 10^6$), \pextradix{} maintains a persistent lock-free-dispatched worker pool (\texttt{PextWorkerPool}) to avoid OS thread-creation overhead. For dense 32-bit parallel sorting (\texttt{SingularitySort\_PAR4}), we avoid $O(n)$ scratch arrays entirely by implementing a \emph{strictly $O(1)$-space 2-level quartile parallel engine}: Level~1 partitions $A$ around the exact vectorized sample median using all threads, Level~2 partitions the two halves concurrently into four independent quartiles, and all four threads finish their disjoint quartiles in parallel using the full \singvq{} / \pextradix{} engine. For structured records \texttt{(Key, Payload)}, \texttt{PextRadix\_LSD\_Stable} naturally sorts arbitrary value payloads stably by extracting digits exclusively from the key field while scattering full structs.
+
+% ============================================================================
+\section{Microarchitectural Engineering and Hardware Safety}
+\label{sec:microarch}
+
+Achieving top performance simultaneously across Intel Emerald Rapids, Intel Granite Rapids, AMD Zen~5 Turin, AMD Zen~4, and AMD Zen~3 required addressing five microarchitectural bottlenecks observed directly in multi-CPU experiments:
+
+\paragraph{1. Runtime \texttt{CPUID} Microarchitecture Dispatch.}
+Before invoking BMI2 or AVX-512 kernels, \texttt{cpu\_dispatch.hpp} queries \texttt{CPUID} and OS \texttt{XGETBV} (\texttt{XCR0}) to validate AVX2, AVX-512F/BW/VL, and \emph{fast hardware BMI2}. Crucially, AMD Family \texttt{0x17} (Zen~1/Zen~2), where \texttt{PEXT}/\texttt{PDEP} execute in 18-cycle microcode, is explicitly excluded from BMI2 fast paths and routed cleanly to AVX2 comparison/counting kernels. Furthermore, Intel and AMD exhibit opposite performance profiles for 512-bit compress-store instructions:
+\begin{itemize}
+  \item On \textbf{Intel Xeon} (Ice Lake, Emerald Rapids, Granite Rapids), memory-destination \texttt{\_mm512\_mask\_compressstoreu\_epi32/64} executes efficiently with dual-store throughput.
+  \item On \textbf{AMD Zen~4 and Zen~5}, memory-destination \texttt{vpcompressstore} suffers severe microcode penalties, whereas register-to-register \texttt{\_mm512\_maskz\_compress\_epi32/64} followed by unaligned \texttt{\_mm512\_storeu\_si512} runs at full 512-bit vector throughput.
+\end{itemize}
+A single runtime \texttt{CPUID} vendor flag selects the optimal code path automatically at zero hot-loop cost.
+
+\paragraph{2. Register-Resident Zero-\texttt{memcpy} ZMM Partitioners.}
+Early AVX-512 partition prototypes staged left/right boundary blocks and loop tails via stack arrays (\texttt{edge[]}, \texttt{r\_buf[]}, \texttt{bbuf[]}), inducing 15-cycle store-to-load forwarding stalls and \texttt{memcpy} overhead on every recursive partition call. In \singvq{} v4.0 (Algorithm~\ref{alg:zmm}), all 8 edge vectors ($e_0 \dots e_7$) and up to 4 masked tail vectors ($t_0 \dots t_3$) reside strictly inside AVX-512's 32 architectural ZMM registers, paired with a zero-branch masked ZMM tail drain that eliminates the $\sim 480$-cycle scalar-tail branch-misprediction cliff.
+
+\begin{algorithm}[t]
+\caption{\texttt{PartitionZMM-RegisterResident}$(A, n, p)$ --- Zero-\texttt{memcpy} 512-Bit Partitioner}
+\label{alg:zmm}
+\begin{algorithmic}[1]
+\Require $A[0 \dots n-1]$ (\texttt{int32\_t}, $n \ge 128$), pivot $p$, vendor flag \texttt{is\_intel}.
+\State $v_p \gets \texttt{\_mm512\_set1\_epi32}(p)$
+\State Preload $e_0 \dots e_3 \gets A[0 \dots 63]$ and $e_4 \dots e_7 \gets A[n-64 \dots n-1]$ into 8 ZMM registers
+\State $w_L \gets 0;\quad r_L \gets 64;\quad r_R \gets n - 64;\quad w_R \gets n$
+\While{$r_R - r_L \ge 64$} \Comment{4$\times$-unrolled (64 keys / iter), zero stack spills}
+  \State Select side with $\min(r_L - w_L,\; w_R - r_R)$ via branchless pointer arithmetic
+  \State Load 4 ZMM vectors $v_0, v_1, v_2, v_3$ from selected read cursor; advance read cursor by $64$
+  \For{$t \in \{0, 1, 2, 3\}$}
+    \State $m_t \gets \texttt{\_mm512\_cmplt\_epi32\_mask}(v_t, v_p)$; \quad $k_t \gets \popcnt(m_t)$
+    \State \Call{CompressStore}{$A + w_L, v_t, m_t, \texttt{is\_intel}$}; \quad \Call{CompressStore}{$A + w_R - (16 - k_t), v_t, \neg m_t, \texttt{is\_intel}$}
+    \State $w_L \gets w_L + k_t$; \quad $w_R \gets w_R - (16 - k_t)$
+  \EndFor
+\EndWhile
+\State Load remaining $\mathrm{rem} = r_R - r_L \in [0, 63]$ into ZMM registers $t_0 \dots t_3$ via masked loads (zero \texttt{memcpy})
+\State Flush $e_0 \dots e_7$ and masked $t_0 \dots t_3$ with disjoint compress-stores (Theorem~\ref{thm:partition})
+\State \Return $w_L$
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{3. Fused \texttt{\_mm512\_mask\_max\_*} Sorting Networks and Green's $8\times 16$ Column-Sort.}
+Standard SIMD compare-exchange executes three vector operations per comparator: \texttt{perm}, \texttt{min}, and \texttt{max}, followed by a blend. Using AVX-512 write-masking, we fuse \texttt{max} and \texttt{blend} into a single instruction \texttt{\_mm512\_mask\_max\_epi32(mn, mask, v, perm)}, cutting vector instruction count in our register-resident sorting networks by 25\%. All intra-register permutations replace 3-cycle cross-lane \texttt{VPERMD}/\texttt{VPERMQ} with 1-cycle \texttt{VPSHUFD}, \texttt{VSHUFI32X4}, and \texttt{VSHUFI64X2}. Leaves of size $65 \dots 128$ (\texttt{i32}) execute Green's optimal 16-wire network~\cite{knuth1998taocp3} as an $8\times 16$ ZMM column-sort with zero spills, while leaves up to $256$ (\texttt{i32}) and $128$ (\texttt{i64}) merge in-place strictly inside ZMM registers. Pivot selection extracts the exact median of 9 ZMM vectors directly via \texttt{\_mm512\_extracti32x4\_epi32}.
+
+\paragraph{4. Native Zero-Bijection 512-Bit IEEE-754 \texttt{float} Engine.}
+Transforming \texttt{float} arrays into sortable integers via an in-place pre-pass and post-pass adds two full DRAM R/W passes ($\approx 0.9$~ms on 1M floats). Guided by Theorem~\ref{thm:ieee}, our AVX-512 \texttt{float} path performs a single read-only 4$\times$-unrolled SIMD scan checking for \texttt{NaN} or $-0.0\text{f}$. On clean floating-point inputs, it invokes a dedicated native \texttt{\_\_m512} engine using \texttt{\_mm512\_cmp\_ps\_mask}, \texttt{\_mm512\_mask\_max\_ps}, and native \texttt{float} sorting networks with zero bijection writes, falling back seamlessly to the NaN-segregated involution whenever \texttt{NaN} or $-0.0\text{f}$ is present.
+
+\paragraph{5. 8-Bank Odd-Stride 2.5~KB L1D Counting.}
+On narrow-domain inputs ($\max - \min < 2048$), single-histogram scalar counting suffers read-after-write store-forwarding stalls whenever consecutive keys hit the same bin (e.g., duplicates or clustered values). Maintaining 8 independent histogram banks with an odd stride (\texttt{c[8][80]} for small spans, 2.5~KB total) eliminates 4K-aliasing and bank conflicts, achieving \textbf{3.21 billion keys/s} single-threaded on AMD Zen~5.
+
+% ============================================================================
+\section{Experimental Methodology and Verification}
+\label{sec:method}
+
+\paragraph{Hardware Testbeds.}
+We evaluate across five x86-64 server microarchitectures via automated Linux Clang~21 CI runners (\texttt{-O3 -march=native -mavx2 -mbmi2 -mpopcnt -std=c++20}) plus one local Windows consumer workstation (MSVC 19.51 \texttt{/O2 /Oi /Ot /arch:AVX2}):
+\begin{itemize}
+  \item \textbf{Intel Xeon Platinum 8573C} (Emerald Rapids, Full AVX-512 + BMI2, Linux Clang~21)
+  \item \textbf{Intel Xeon 6975P-C} (Granite Rapids, Full AVX-512 + BMI2, Linux Clang~21)
+  \item \textbf{AMD EPYC 9V45} (Zen~5 Turin, Native 512-bit AVX-512 + BMI2, Linux Clang~21)
+  \item \textbf{AMD EPYC 9V74} (Zen~4, Full AVX-512 + BMI2, Linux Clang~21)
+  \item \textbf{AMD EPYC 7763} (Zen~3, AVX2 + Hardware BMI2, Linux Clang~21)
+  \item \textbf{AMD Ryzen 5 5500H} (Zen~3, 4C/8T, AVX2 + BMI2, Windows 11, MSVC 19.51)
+\end{itemize}
+
+\paragraph{Pinned Official SOTA Baselines.}
+To guarantee exact reproducibility and eliminate benchmark drift, every competitor is compiled unmodified from cryptographically pinned upstream commits:
+\begin{itemize}
+  \item \textbf{Google Highway \vqsort{}~\cite{wassenberg2022vqsort}:} \texttt{google/highway} @ \texttt{fd647c28} (\texttt{VQSORT\_ENABLED=1} verified on Linux Clang~21; excluded from Windows MSVC tables where upstream sets \texttt{VQSORT\_COMPILER\_COMPATIBLE=0} and silently falls back to scalar heapsort).
+  \item \textbf{Intel \xsimd{}~\cite{intel2023x86simdsort}:} \texttt{intel/x86-simd-sort} @ \texttt{f752fdfc} (full AVX-512 / AVX2).
+  \item \textbf{Official \ipsfo{}~\cite{axtmann2022ips4o}:} \texttt{ips4o/ips4o} @ \texttt{1ceaeda6} (single-threaded sequential build).
+  \item \textbf{Official \skasort{}~\cite{skarupke2016skasort}:} \texttt{skarupke/ska\_sort} @ \texttt{2c14d4bf}.
+  \item \textbf{Standard Library \texttt{std::sort}:} \texttt{libstdc++} (Linux) and MSVC STL (Windows).
+\end{itemize}
+
+\paragraph{16-Workload Benchmark Suite \& Statistical Protocol.}
+The suite spans three tiers: (i)~\textbf{Suite~1} (eight 32-bit workloads at $N=10^6$: \texttt{random\_full32}, \texttt{random\_f32}, \texttt{nearly\_sorted}, \texttt{organ\_pipe}, \texttt{small\_domain}, \texttt{heldout\_sparse\_bits}, \texttt{many\_duplicates}, \texttt{highly\_skewed}); (ii)~\textbf{Suite~2} (six 64-bit workloads at $N=10^6$: \texttt{morton\_3d\_21bit}, \texttt{morton\_3d\_24bit}, \texttt{composite\_sql\_18bit}, \texttt{snowflake\_16bit}, \texttt{sparse\_telemetry\_12bit}, and dense control \texttt{random\_full64\_dense}); and (iii)~\textbf{Suite~3} (two large-scale out-of-cache $N=10^7$ workloads: 80~MB \texttt{morton\_3d\_21bit} and 40~MB \texttt{random\_full32} with apples-to-apples 4T parallel comparison). Every $N=10^6$ workload executes \textbf{15 independent random seeds} (5 seeds at $N=10^7$) with warmup runs excluded; we report the \textbf{median} latency (ms) and empirical 95\% confidence intervals. Every timed run verifies full sortedness and exact 64-bit multiset checksum preservation.
+
+\paragraph{Verification \& Sanitizer Hardening.}
+Before benchmarking, release \texttt{v4.0.0} passed all 5 CTest suites (\texttt{Correctness}, \texttt{Adversarial}, \texttt{Stress}, \texttt{AuditTorture} covering exhaustive $k=0\dots 64$ scattered masks, speculative-mismatch traps, $65{,}535/65{,}537$ \texttt{uint16\_t} boundaries, NaN/$\pm 0.0$ edge cases, and 2,000 differential fuzz trials, plus \texttt{RealWorldTests}) across Linux Clang, Linux GCC, Windows MSVC, and a Portable Scalar build, with \textbf{zero errors} under AddressSanitizer (ASan), UndefinedBehaviorSanitizer (UBSan), ThreadSanitizer (TSan), and GitHub CodeQL static analysis.
+
+% ============================================================================
 \section{Experimental Evaluation}
 \label{sec:eval}
 
-We evaluate unmodified upstream Google Highway \texttt{VQSort} (\texttt{VQSORT\_ENABLED=1} on Linux Clang 21), Intel \texttt{x86-simd-sort}, \texttt{IPS\textsuperscript{4}o}, \texttt{ska\_sort}, and \texttt{std::sort} across 15 independent random seeds (5 seeds at $N = 10^7$), reporting medians and empirical 95\% confidence intervals with full post-sort sortedness and 64-bit multiset checksum verification.
+\subsection{Cross-Architecture Summary (All 5 Server CPUs)}
+
+Table~\ref{tab:multiarch} and Figure~\ref{fig:geomean} summarize the end-to-end 16-workload strictly $O(1)$-space single-threaded performance of \singsort{} v4.0 across all five server microarchitectures. On \textbf{every single CPU tested}, our unified $O(1)$-space single-threaded engine achieves the fastest overall 16-workload geometric mean, beating unmodified Google Highway \vqsort{} by \textbf{1.25$\times$ to 1.54$\times$ (+25.0\% to +54.0\%)} and defeating Intel \xsimd{} on \textbf{14/16--16/16} workloads on AVX-512 servers (\textbf{100\% sweep} on AMD Zen~4 and Zen~5).
 
 \begin{table}[t]
 \centering
-\caption{Head-to-head 64-bit latency (median ms) on Linux Clang 21 (\texttt{-O3 -march=native}), AMD EPYC 7763 (Zen 3, AVX2). Both \texttt{PextRadix} modes sweep 5/5 sparse workloads against real Google \texttt{VQSort}.}
-\label{tab:epyc_avx2}
-\begin{tabular}{@{}lrrrrrr@{}}
+\caption{\singsort{} v4.0 cross-architecture summary (strictly $O(1)$ space, 1T, 16-workload geometric mean vs.\ unmodified Google Highway \vqsort{}, Linux Clang~21, 15 seeds).}
+\label{tab:multiarch}
+\small
+\begin{tabular}{@{}lcccc@{}}
 \toprule
-\textbf{64-Bit Workload ($N$)} & \textbf{\texttt{ska\_sort}} & \textbf{Intel SIMD} & \textbf{Google \texttt{VQSort}} & \textbf{\texttt{Pext} $O(1)$} & \textbf{\texttt{Pext} LSD} & \textbf{vs.\ Google} \\
+\textbf{Server CPU Microarchitecture} & \textbf{CI Run ID} & \textbf{16-Wl.\ GeoMean vs.\ \vqsort{}} & \textbf{Wins vs.\ \xsimd{}} & \textbf{Peak 1T / 4T (10M)} \\
 \midrule
-\texttt{telemetry\_12bit} (1M) & 29.11 & 5.50 & 5.51 & 0.84 & \textbf{0.83} & \textbf{6.64$\times$} \\
-\texttt{snowflake\_16bit} (1M) & 13.78 & 10.91 & 11.06 & \textbf{5.77} & 5.92 & \textbf{1.92$\times$} \\
-\texttt{composite\_sql\_18bit} (1M) & 29.19 & 10.93 & 10.99 & 6.57 & \textbf{6.12} & \textbf{1.80$\times$} \\
-\texttt{morton\_3d\_21bit} (1M) & 31.25 & 10.94 & 10.95 & 9.10 & \textbf{6.50} & \textbf{1.68$\times$} \\
-\texttt{morton\_3d\_21bit} (10M) & 348.70 & 125.97 & 126.77 & \textbf{74.93} & 92.30 & \textbf{1.69$\times$} \\
-\midrule
-\textit{Control: \texttt{dense\_64} (1M)} & \textit{18.52} & \textit{\textbf{10.94}} & \textit{10.98} & \textit{13.56} & \textit{16.13} & \textit{0.81$\times$} \\
+Intel Xeon 8573C (Emerald Rapids, AVX-512) & \texttt{\#51764942992} & \textbf{1.40$\times$ (+40.1\%)} & 14 / 16 & 1.60B/s / 396 ME/s \\
+Intel Xeon 6975P-C (Granite Rapids, AVX-512) & \texttt{\#51761176101} & \textbf{1.32$\times$ (+32.0\%)} & 15 / 16 & 1.70B/s / 474 ME/s \\
+AMD EPYC 9V45 (Zen~5 Turin, True 512b) & \texttt{\#51763833273} & \textbf{1.25$\times$ (+25.0\%)} & \textbf{16 / 16} & \textbf{3.21B/s} / \textbf{688 ME/s} \\
+AMD EPYC 9V74 (Zen~4, Full AVX-512) & \texttt{\#51766205725} & \textbf{1.41$\times$ (+41.2\%)} & \textbf{16 / 16} & 1.48B/s / 496 ME/s \\
+AMD EPYC 7763 (Zen~3, AVX2 + BMI2) & \texttt{\#51762672139} & \textbf{1.54$\times$ (+54.0\%)} & 11 / 16 & 1.36B/s / 293 ME/s \\
 \bottomrule
 \end{tabular}
 \end{table}
 
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar=4pt,
+  width=0.92\linewidth,
+  height=5.2cm,
+  bar width=16pt,
+  ylabel={16-Workload GeoMean Speedup vs.\ Google \vqsort{}},
+  ymin=0.9, ymax=1.72,
+  ytick={1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6},
+  yticklabels={1.0$\times$, 1.1$\times$, 1.2$\times$, 1.3$\times$, 1.4$\times$, 1.5$\times$, 1.6$\times$},
+  symbolic x coords={Emerald Rapids, Granite Rapids, Zen 5 Turin, Zen 4, Zen 3 AVX2},
+  xtick=data,
+  xticklabel style={font=\footnotesize},
+  ymajorgrids=true,
+  grid style={dashed, gray!35},
+  nodes near coords={\pgfmathprintnumber[fixed,precision=2]{\pgfplotspointmeta}$\times$},
+  nodes near coords style={font=\footnotesize\bfseries, above=1pt, color=NavyBlue},
+  extra y ticks={1.0},
+  extra y tick style={grid=major, grid style={solid, thick, AccentCrimson!75}},
+  extra y tick labels={},
+  enlarge x limits=0.14
+]
+  \addplot[fill=NavyBlue!80, draw=NavyBlue] coordinates {
+    (Emerald Rapids, 1.40)
+    (Granite Rapids, 1.32)
+    (Zen 5 Turin, 1.25)
+    (Zen 4, 1.41)
+    (Zen 3 AVX2, 1.54)
+  };
+  \node[anchor=south east, font=\scriptsize\color{AccentCrimson}] at (axis cs:Zen 3 AVX2,1.01) {Google Highway \vqsort{} baseline ($1.00\times$)};
+\end{axis}
+\end{tikzpicture}
+\caption{Strictly $O(1)$-space single-threaded 16-workload geometric mean speedup of \singsort{} v4.0 over unmodified Google Highway \vqsort{} across all five x86-64 server microarchitectures (Linux Clang~21, 15 seeds).}
+\label{fig:geomean}
+\end{figure}
+
+\subsection{Full 16-Workload AVX-512 Evaluation (Intel Emerald Rapids)}
+
+Table~\ref{tab:emerald} reports the complete 16-workload breakdown on Intel Xeon Platinum 8573C (Emerald Rapids, full AVX-512, Run \texttt{\#51764942992}). Three findings stand out:
+\begin{enumerate}
+  \item \textbf{Complete 6/6 Sparse 64-Bit Victory over AVX-512 \vqsort{}:} Strictly $O(1)$-space \pextradix{} / Hybrid beats full AVX-512 Google \vqsort{} on all five 1M sparse 64-bit workloads and on out-of-cache 10M 3D Morton codes (90.37~ms vs.\ 101.05~ms, with 4T reaching 41.52~ms = 240.8~ME/s), peaking at \textbf{3.34$\times$} on \texttt{sparse\_telemetry\_12bit} (1.18~ms vs.\ 3.94~ms; 4T 0.70~ms = 1.43B/s).
+  \item \textbf{Statistical Parity with Google \vqsort{} on Dense 32-Bit and Floating-Point:} On dense \texttt{random\_full32}, our 3.42~ms ($[3.36, 3.66]$) overlaps Google \vqsort{}'s 3.32~ms ($[3.27, 3.57]$) while beating Intel \xsimd{} (3.81~ms) by $+11.4\%$. On \texttt{random\_f32}, our native zero-bijection 512-bit \texttt{float} engine hits 3.53~ms ($[3.46, 3.93]$), beating Intel (3.56~ms) and tying Google (3.49~ms, 1.1\% gap).
+  \item \textbf{Massive Adaptive and Small-Domain Gains:} On \texttt{nearly\_sorted} (0.89~ms vs.\ 3.44~ms, \textbf{3.87$\times$}), \texttt{organ\_pipe} (1.05~ms vs.\ 3.45~ms, \textbf{3.29$\times$}), \texttt{small\_domain} (0.63~ms = \textbf{1.60B/s} vs.\ 1.63~ms, \textbf{2.59$\times$}), and \texttt{heldout\_sparse\_bits} (0.70~ms = \textbf{1.43B/s} vs.\ 1.25~ms, \textbf{1.79$\times$}), our adaptive and L1-counted paths outpace all comparison sorters by wide non-overlapping margins.
+\end{enumerate}
+
 \begin{table}[t]
 \centering
-\caption{v3.2 real-world & multi-type evaluation on AMD Ryzen 5 5500H (Zen 3, AVX2, MSVC 19.51, median ms).}
-\label{tab:v3_local}
-\begin{tabular}{@{}lrrrr@{}}
+\caption{Full 16-workload head-to-head median latency (ms) on Intel Xeon Platinum 8573C (Emerald Rapids, AVX-512, Linux Clang~21, 15 seeds, Run \texttt{\#51764942992}). Bold marks fastest 1T strictly $O(1)$-space engine per workload.}
+\label{tab:emerald}
+\footnotesize
+\begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
-\textbf{Workload ($N$)} & \textbf{\texttt{std::sort}} & \textbf{\texttt{PextRadix} v3 $O(1)$} & \textbf{\texttt{Singularity} v3 Hybrid} & \textbf{\texttt{Pext} 4T} \\
+\textbf{Workload ($N$, Type)} & \textbf{\texttt{std::sort}} & \textbf{\ipsfo{}} & \textbf{\skasort{}} & \textbf{Intel SIMD} & \textbf{Google \vqsort{}} & \textbf{Ours 1T $O(1)$} & \textbf{vs.\ \vqsort{}} \\
 \midrule
-\texttt{telemetry\_12bit} (1M) & 36.65 & 1.32 & 1.26 & \textbf{1.21} \\
-\texttt{snowflake\_16bit} (1M) & 47.65 & 5.35 & 5.28 & \textbf{4.32} \\
-\texttt{tpch\_sql\_18bit} (1M) & 61.44 & 7.44 & 7.76 & \textbf{4.75} \\
-\texttt{morton\_3d\_21bit} (1M) & 63.51 & 6.92 & 6.93 & \textbf{4.47} \\
-\texttt{morton\_3d\_24bit} (1M) & 61.56 & 7.29 & 7.19 & \textbf{4.65} \\
-\texttt{morton\_3d\_21bit} (10M) & 724.63 & 80.14 & 79.20 & \textbf{47.52} \\
-\texttt{i32\_random\_dense} (1M) & 62.14 & --- & \textbf{6.49} & --- \\
-\texttt{i32\_many\_dups} (1M) & 11.48 & --- & \textbf{1.42} & --- \\
-\texttt{kv\_sql\_18b\_16B} (1M) & 64.17 (\texttt{stable}) & 22.86 & \textbf{12.34} (\texttt{KV-LSD}) & --- \\
+\texttt{random\_full32} (1M \texttt{i32}) & 67.79 & 26.91 & 18.14 & 3.81 & \textbf{3.32} & 3.42 & 0.97$\times$ \\
+\texttt{random\_f32} (1M \texttt{f32}) & 75.81 & 28.18 & 20.47 & 3.56 & \textbf{3.49} & 3.53 & 0.99$\times$ \\
+\texttt{nearly\_sorted} (1M \texttt{i32}) & 9.78 & 17.83 & 14.45 & 3.68 & 3.44 & \textbf{0.89} & \textbf{3.87$\times$} \\
+\texttt{organ\_pipe} (1M \texttt{i32}) & 58.45 & 21.57 & 16.07 & 4.09 & 3.45 & \textbf{1.05} & \textbf{3.29$\times$} \\
+\texttt{small\_domain} (1M \texttt{i32}) & 40.32 & 9.53 & 8.18 & 1.78 & 1.63 & \textbf{0.63} & \textbf{2.59$\times$} \\
+\texttt{heldout\_sparse\_bits} (1M \texttt{i32}) & 34.94 & 7.32 & 7.04 & 1.51 & 1.25 & \textbf{0.70} & \textbf{1.79$\times$} \\
+\texttt{many\_duplicates} (1M \texttt{i32}) & 23.46 & 5.02 & 11.52 & 0.72 & \textbf{0.71} & 0.75 & 0.95$\times$ \\
+\texttt{highly\_skewed} (1M \texttt{i32}) & 24.68 & 5.83 & 14.41 & 0.88 & \textbf{0.78} & 0.90 & 0.87$\times$ \\
+\midrule
+\texttt{morton\_3d\_21bit} (1M \texttt{i64}) & 67.98 & 27.78 & 28.73 & 8.12 & 7.21 & \textbf{7.14} & \textbf{1.01$\times$} \\
+\texttt{morton\_3d\_24bit} (1M \texttt{i64}) & 68.01 & 28.85 & 29.25 & 7.93 & 7.35 & \textbf{6.71} & \textbf{1.10$\times$} \\
+\texttt{composite\_sql\_18bit} (1M \texttt{i64}) & 63.79 & 26.57 & 29.33 & 7.73 & 7.07 & \textbf{6.23} & \textbf{1.13$\times$} \\
+\texttt{snowflake\_16bit} (1M \texttt{i64}) & 60.26 & 23.52 & 19.03 & 7.73 & 7.03 & \textbf{5.50} & \textbf{1.28$\times$} \\
+\texttt{sparse\_telemetry\_12bit} (1M \texttt{i64}) & 43.15 & 12.50 & 17.90 & 4.32 & 3.94 & \textbf{1.18} & \textbf{3.34$\times$} \\
+\texttt{random\_full64\_dense} (1M \texttt{i64}) & 67.95 & 27.49 & 18.61 & 8.02 & \textbf{7.06} & 7.75 & 0.91$\times$ \\
+\midrule
+\texttt{morton\_3d\_21bit} (10M \texttt{i64}) & --- & 306.06 & 355.08 & 104.15 & 101.05 & \textbf{90.37} & \textbf{1.12$\times$} \\
+\texttt{random\_full32} (10M \texttt{i32}) & --- & 297.71 & --- & 47.93 & \textbf{42.69} & 47.47 & 0.90$\times$ \\
+\midrule
+\multicolumn{6}{l}{\textbf{16-Workload Geometric Mean (Strictly $O(1)$ Space, 1T)}} & \multicolumn{2}{r}{\textbf{1.40$\times$ vs.\ \vqsort{}}} \\
+\multicolumn{6}{l}{\textit{Parallel 4T $O(1)$ (\texttt{10M random\_full32} / \texttt{10M morton\_3d\_21bit})}} & \multicolumn{2}{r}{\textit{25.23 ms (396 ME/s) / 41.52 ms}} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
+\subsection{6/6 64-Bit Clean Sweep on AVX2 (AMD EPYC 7763 Zen~3)}
+
+On AVX2 servers without AVX-512---still representing a massive installed base of cloud and desktop processors---\pextradix{} + \singvq{} v4.0's architectural advantage is even stronger. Table~\ref{tab:zen3} presents the complete 64-bit evaluation on AMD EPYC 7763 (Run \texttt{\#51762672139}). Our strictly $O(1)$-space unified hybrid sweeps \textbf{all 6 out of 6} 64-bit workloads (plus 10M Morton codes), \textbf{including dense 64-bit random keys} (\texttt{random\_full64\_dense}: \textbf{9.98~ms} = 100.2~ME/s vs.\ Google \vqsort{} 11.09~ms and Intel \xsimd{} 10.70~ms), thanks to our 7-bit 128-way L1 Micro-MSD and ZMM/YMM cache-line block-cycle engine. On \texttt{sparse\_telemetry\_12bit}, single-threaded throughput reaches \textbf{1.23 billion keys/s} (\textbf{6.88$\times$} faster than Google \vqsort{} and \textbf{35.7$\times$} faster than \skasort{}).
+
 \begin{table}[t]
 \centering
-\caption{\texttt{v4.0} 16-workload single-threaded strictly $O(1)$-space geometric mean vs.\ unmodified Google Highway \texttt{VQSort} across 5 server microarchitectures (Linux Clang 21, 15 seeds).}
-\label{tab:v4_multiarch}
-\begin{tabular}{@{}lrrr@{}}
+\caption{Complete 64-bit evaluation (median ms, 15 seeds) on AMD EPYC 7763 (Zen~3, AVX2 + Hardware BMI2, Linux Clang~21, Run \texttt{\#51762672139}). Strictly $O(1)$-space \singsort{} achieves a \textbf{7/7 clean sweep} across all 1M and 10M 64-bit workloads.}
+\label{tab:zen3}
+\footnotesize
+\begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
-\textbf{Server CPU Microarchitecture} & \textbf{GeoMean vs.\ Google} & \textbf{Wins vs.\ Intel SIMD} & \textbf{Peak 1T / 4T} \\
+\textbf{64-Bit Workload ($N$)} & \textbf{\ipsfo{}} & \textbf{\skasort{}} & \textbf{Intel AVX2} & \textbf{Google \vqsort{}} & \textbf{Ours 1T $O(1)$} & \textbf{Ours 4T} & \textbf{1T vs.\ \vqsort{}} \\
 \midrule
-Intel Xeon Platinum 8573C (Emerald Rapids, AVX-512) & \textbf{1.40$\times$ (+40.1\%)} & 14 / 16 & 1.60B/s / 396 ME/s (10M) \\
-Intel Xeon 6975P-C (Granite Rapids, AVX-512) & \textbf{1.32$\times$ (+32.0\%)} & 15 / 16 & 1.70B/s / 474 ME/s (10M) \\
-AMD EPYC 9V45 (Zen 5 Turin, True 512-bit AVX-512) & \textbf{1.25$\times$ (+25.0\%)} & \textbf{16 / 16} & \textbf{3.21B/s} / \textbf{688 ME/s} (10M) \\
-AMD EPYC 9V74 (Zen 4, AVX-512) & \textbf{1.41$\times$ (+41.2\%)} & \textbf{16 / 16} & 1.48B/s / 2.13B/s (4T) \\
-AMD EPYC 7763 (Zen 3, AVX2) & \textbf{1.54$\times$ (+54.0\%)} & 11 / 16 & 1.36B/s (6/6 64b sweep!) \\
+\texttt{sparse\_telemetry\_12bit} (1M) & 12.67 & 28.94 & 5.36 & 5.57 & \textbf{0.81} & 0.83 & \textbf{6.88$\times$} \\
+\texttt{snowflake\_16bit} (1M) & 22.63 & 14.26 & 10.85 & 11.35 & \textbf{5.89} & 2.89 & \textbf{1.93$\times$} \\
+\texttt{composite\_sql\_18bit} (1M) & 25.55 & 29.05 & 10.65 & 11.09 & \textbf{6.69} & 3.04 & \textbf{1.66$\times$} \\
+\texttt{morton\_3d\_24bit} (1M) & 27.58 & 21.07 & 10.66 & 11.07 & \textbf{7.15} & 3.63 & \textbf{1.55$\times$} \\
+\texttt{morton\_3d\_21bit} (1M) & 27.52 & 31.29 & 10.66 & 11.05 & \textbf{7.44} & 3.64 & \textbf{1.49$\times$} \\
+\texttt{random\_full64\_dense} (1M) & 27.57 & 18.55 & 10.70 & 11.09 & \textbf{9.98} & 5.56 & \textbf{1.11$\times$} \\
+\midrule
+\texttt{morton\_3d\_21bit} (10M, 80~MB) & 289.94 & 347.01 & 123.23 & 127.72 & \textbf{76.32} & 39.37 & \textbf{1.67$\times$} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\section{Honest Engineering Boundaries \& Future Work}
-On dense 64-bit random keys ($k = 64$), standalone radix passes move more bytes than vectorized Quicksort; our unified \texttt{singularity::sort} router resolves this by delegating $k > 24$ directly to \texttt{Singularity-VQ}. Future work includes ARM SVE2 \texttt{BEXT}/\texttt{BDEP} ports, NUMA-aware 64-core parallel scaling, and bare-metal \texttt{perf} PMU counter profiles across Intel Emerald Rapids and AMD Turin.
+\subsection{Granite Rapids, Zen~5 Turin, Zen~4, and Local Workstation Highlights}
 
-\section*{Reproducibility}
-All source code, pinned upstream SOTA commit SHAs, CTest/ASan/UBSan/TSan suites, and GitHub Actions logs are publicly available under the Apache-2.0 license at \url{https://github.com/Fazzbro/sorting-singularity}.
+Across the remaining three server architectures, the performance profile remains remarkably consistent:
+\begin{itemize}
+  \item \textbf{Intel Xeon 6975P-C (Granite Rapids, Run \texttt{\#51761176101}):} Pure-comparison \singvq{} reaches \textbf{3.04~ms (329.4~ME/s)} on 1M \texttt{random\_full32}, beating Intel's own \xsimd{} (3.68~ms) by \textbf{$+21.1\%$} and landing within 2.7\% of Google \vqsort{} (2.96~ms). \texttt{small\_domain} hits 0.59~ms (\textbf{1.70B/s}, 2.47$\times$ Google), \texttt{nearly\_sorted} hits 0.89~ms (3.39$\times$), and strictly $O(1)$-space 4T 10M \texttt{random\_full32} finishes in \textbf{21.12~ms (473.5~ME/s)}.
+  \item \textbf{AMD EPYC 9V45 (Zen~5 Turin, Run \texttt{\#51763833273}):} On Zen~5's full-width 512-bit datapaths, our 8-bank L1D counter hits \textbf{0.31~ms = 3.21 billion keys/s} on \texttt{small\_domain} (3.39$\times$ Google 1.05~ms), \textbf{0.40~ms (2.52B/s)} on \texttt{heldout\_sparse\_bits}, and \textbf{0.46~ms (2.16B/s)} on \texttt{sparse\_telemetry\_12bit} (4.41$\times$ Google). Our 4T $O(1)$-space engine sorts 10M \texttt{random\_full32} in \textbf{14.53~ms (688.2~ME/s)}, sweeping Intel \xsimd{} 16/16.
+  \item \textbf{AMD EPYC 9V74 (Zen~4, Run \texttt{\#51766205725}):} Sweeps Intel \xsimd{} 16/16 and sweeps all 6/6 sparse 64-bit workloads vs.\ Google \vqsort{} (\texttt{telemetry}: 0.68~ms 1T / 0.47~ms 4T = 2.13B/s, 4.66$\times$--6.74$\times$; 10M Morton: 62.82~ms 1T / 33.18~ms 4T vs.\ Google 75.65~ms; 10M 4T \texttt{i32}: 20.16~ms = 496.0~ME/s).
+  \item \textbf{Local Consumer Workstation \& (Key, Payload) Structs (AMD Ryzen 5 5500H, Windows MSVC 19.51):} On 1M 16-byte (\texttt{int64\_t} key, \texttt{uint64\_t} payload) TPC-H composite SQL records (\texttt{kv\_sql\_18b\_16B}), stable \texttt{PextRadix\_KV\_LSD} completes in \textbf{12.34~ms} versus 64.17~ms for \texttt{std::stable\_sort} (\textbf{5.20$\times$ speedup}) and 22.86~ms for comparison-based key-value sort.
+\end{itemize}
+
+\subsection{Ablation Progression (\texttt{v1} $\to$ \texttt{v4.0}) and Negative Results}
+
+Table~\ref{tab:ablation} documents the incremental impact of each major engineering milestone from our initial AVX2 baseline through \texttt{v4.0}, explicitly including three hypotheses that were \emph{tested and reverted} due to measured regressions.
+
+\begin{table}[t]
+\centering
+\caption{Ablation progression from initial baseline to \singsort{} v4.0, including negative/reverted experiments.}
+\label{tab:ablation}
+\footnotesize
+\begin{tabular}{@{}lp{7.3cm}l@{}}
+\toprule
+\textbf{Iteration} & \textbf{Algorithmic / Microarchitectural Change} & \textbf{Measured Impact \& Verdict} \\
+\midrule
+Iter.~1 (v1) & 2$\times$-unrolled AVX2-LUT partition + 64-elem bitonic leaf & \texttt{random\_full32}: $-43.8\%$ latency (\textbf{Retain}) \\
+Iter.~1b & Direct AVX2 \texttt{\_mm256\_cmp\_ps} float with 16-elem leaf & Slower than bijection (24.08 vs.\ 21.93~ms) (\textbf{Revert}) \\
+Iter.~2--5 (v1) & Adaptive 31-pair run guard + fused probe/hist + \ipsra{} & 10M \texttt{KEY} beats 40~MB \texttt{LSDRadix} in $O(1)$ (\textbf{Retain}) \\
+Iter.~6 (v2) & AVX2 bitonic vector merge + 64-bit bitonic networks & \texttt{organ\_pipe}: 5.37 $\to$ 0.997~ms (1.55$\times$ TimSort) (\textbf{Retain}) \\
+Iter.~7 (v3) & L1 $O(1)$ Micro-LSD leaf ($k_{\mathrm{rem}} \in [9,16]$) + persistent pool & 1M Morton 21b: $-34\%$; 24b $O(1)$ 2.0$\times$ vs.\ LSD (\textbf{Retain}) \\
+Iter.~7b & 16~KB / 64~KB SW write-combining buffer in scatter & Regressed 10M Morton 47.5 $\to$ 52.5~ms (\textbf{Revert}) \\
+Iter.~8a (v4.2) & AVX2 \texttt{kLeaf=128} network + 4-way edge stack array & Spilled 32 YMMs; regressed \texttt{random\_full32} (\textbf{Revert}) \\
+Iter.~8b (v4.4--4.6) & 1-cycle shuffles + masked ZMM tail + Green's $8{\times}16$ & Granite Rapids CMP 3.04~ms ($+21\%$ vs.\ Intel) (\textbf{Retain}) \\
+Iter.~8c (v4.7--4.9) & Native \texttt{\_\_m512} \texttt{float} + reg-resident ZMM + 8-bank L1D & \textbf{1.25$\times$--1.54$\times$} GeoMean vs.\ \vqsort{} on 5 CPUs (\textbf{Retain}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Threats to Validity, Limitations, and Engineering Boundaries}
+\label{sec:limits}
+
+To support rigorous peer review and informed production adoption, we explicitly document six engineering boundaries:
+\begin{enumerate}
+  \item \textbf{Dense 64-Bit Random Keys ($k = 64$) on AVX-512:} While our hybrid beats both Google \vqsort{} and Intel \xsimd{} on dense 64-bit random keys under AVX2 (Zen~3: 9.98~ms vs.\ 11.09~ms), on full AVX-512 Intel Emerald Rapids Google's dense 64-bit \vqsort{} retains a 9\% edge (7.06~ms vs.\ 7.75~ms). On dense $k > 24$ workloads, standalone multi-pass \pextradix{} moves more DRAM bytes than comparison sorting, which is why our unified router delegates $k > 24$ to \singvq{}.
+  \item \textbf{Compile-Time ISA vs.\ Portable Binary Distribution:} Default benchmarks compile with \texttt{-march=native} for peak microarchitecture specialization. Distributing a single portable binary across heterogeneous x86-64 hosts requires setting \texttt{-DSINGULARITY\_ENABLE\_NATIVE\_ARCH=OFF} (which builds cleanly and passes CTest in our Portable CI matrix) or adding function multi-versioning across translation units.
+  \item \textbf{Strict-Aliasing Caveat on Fallback Floating-Point Bijections:} While our clean AVX-512 \texttt{float} fast path operates natively on \texttt{float*} via \texttt{\_\_m512} with zero type punning, the AVX2 and NaN/$-0.0$ fallback paths cast \texttt{float*}/\texttt{double*} pointers to \texttt{int32\_t*}/\texttt{int64\_t*} for integer sorting. Although verified with zero errors under Clang, GCC, MSVC, ASan, and UBSan, ultra-aggressive cross-TU link-time optimization under strict TBAA (\texttt{-fstrict-aliasing}) is best paired with \texttt{std::bit\_cast} / \texttt{memcpy} value semantics or \texttt{-fno-strict-aliasing}.
+  \item \textbf{Pre-Zen-3 AMD Microcode BMI2:} On AMD Zen~1/2 (Family \texttt{0x17}), hardware \texttt{PEXT}/\texttt{PDEP} latency is $\sim 18$ cycles. Our \texttt{CPUID} gate prevents slowdowns by bypassing BMI2 on Family \texttt{0x17}, which means those legacy CPUs do not receive the scattered-bit \texttt{PEXT} speedup.
+  \item \textbf{Array-Size Counting Bound \& Thread-Local Scratch:} The single-pass narrow-span counter uses \texttt{uint32\_t} bin counts, which is safe up to $n \le 2^{32}-1$ (and guarded by $n$ thresholds, corresponding to $> 17.1\text{B}$ keys / 68.7~GB for \texttt{i32}). Key-aware radix paths allocate a fixed $\approx 1$~MB thread-local scratch pool per active worker thread (strictly $O(1)$ with respect to $n$, independent of array length).
+  \item \textbf{Virtualized Cloud PMU Counters:} Cloud CI runners virtualize hardware performance monitoring units (\texttt{perf stat}), preventing direct L1/LLC miss-count capture in GitHub Actions. Bare-metal PMU profiling remains planned follow-up work.
+\end{enumerate}
+
+% ============================================================================
+\section{Conclusion, Artifact Availability, and Acknowledgments}
+\label{sec:conclusion}
+
+We introduced \pextradix{} and \singvq{} v4.0, demonstrating that hardware BMI2 \texttt{PEXT}/\texttt{PDEP} active-bit compression, L1-resident $O(1)$-scratch Micro-LSD leaf completion, adaptive run merging, and register-resident zero-\texttt{memcpy} AVX-512/AVX2 partitioning can be unified into a single strictly $O(1)$-space sorting architecture with worst-case $O(n \log n)$ guarantees. Across five distinct x86-64 server microarchitectures, our single-threaded engine outperforms unmodified Google Highway \vqsort{} by \textbf{1.25$\times$--1.54$\times$} on a 16-workload geometric mean while sweeping Intel \xsimd{} on up to 16/16 workloads and reaching \textbf{3.21 billion keys/s} single-threaded.
+
+\paragraph{Future Work.}
+Promising extensions include porting Theorem~\ref{thm:pext} to ARM SVE2 (\texttt{BEXT}/\texttt{BDEP}) and RISC-V Bitmanip (\texttt{BEXT}) architectures, bare-metal \texttt{perf} cache/branch counter attribution across Intel Emerald Rapids and AMD Turin, multi-socket NUMA-aware 64-core scaling, and direct integration as a columnar sort operator in open-source OLAP engines (e.g., DuckDB or Apache Arrow).
+
+\paragraph{Reproducibility \& Artifact Availability.}
+All C++20 source code, CMake presets, pinned upstream SOTA baseline SHAs, CTest/ASan/UBSan/TSan/CodeQL verification suites, and complete multi-architecture GitHub Actions logs are openly archived under the Apache-2.0 license at \url{https://github.com/Fazzbro/sorting-singularity} (release tag \texttt{v4.0.0}).
+
+\paragraph{Acknowledgments and Transparency Statement.}
+% >>> CUSTOMIZE THIS SECTION BEFORE SUBMISSION <<<
+The author thanks the open-source maintainers of Google Highway, Intel \xsimd{}, \ipsfo{}, and \skasort{} for making their implementations publicly available for reproducible benchmarking, as well as GitHub Actions for providing multi-architecture CI runners.
+% Transparent disclosure compliant with arXiv moderation policy (AI tools are
+% never listed as co-authors; the human author bears full scientific responsibility):
+During iterative software engineering, benchmarking automation, and manuscript drafting, AI coding and writing assistants were used as engineering productivity tools under the author's continuous direction. The author independently verified all theoretical proofs, benchmark methodologies, sanitizer test runs, and empirical claims reported in this paper and takes full scientific responsibility for its contents.
 
 \bibliographystyle{plain}
 \bibliography{references}

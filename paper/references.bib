@@ -8,7 +8,7 @@
 
 @misc{intel2023x86simdsort,
   author       = {Raghuveer Devulapalli and {Intel Corporation}},
-  title        = {x86-simd-sort: C++ Template Library for High Performance SIMD-Based Sorting Routines},
+  title        = {x86-simd-sort: {C++} Template Library for High Performance {SIMD}-Based Sorting Routines},
   year         = {2023},
   howpublished = {\url{https://github.com/intel/x86-simd-sort}}
 }
@@ -26,14 +26,14 @@
 
 @misc{skarupke2016skasort,
   author       = {Malte Skarupke},
-  title        = {I Wrote a Faster Sorting Algorithm ({ska\_sort})},
+  title        = {I Wrote a Faster Sorting Algorithm (\texttt{ska\_sort})},
   year         = {2016},
   howpublished = {\url{https://github.com/skarupke/ska_sort}}
 }
 
 @misc{peters2021pdqsort,
   author       = {Orson Peters},
-  title        = {Pattern-Defeating Quicksort ({pdqsort})},
+  title        = {Pattern-Defeating Quicksort (\texttt{pdqsort})},
   year         = {2021},
   howpublished = {\url{https://github.com/orlp/pdqsort}}
 }
@@ -48,18 +48,77 @@
   year    = {1993}
 }
 
-@inproceedings{bramassort2017,
-  author    = {B{\'e}renger Bramas},
-  title     = {A Novel Hybrid Quicksort Algorithm Vectorized Using {AVX-512} on {Intel} {Skylake}},
-  booktitle = {International Journal of Advanced Computer Science and Applications (IJACSA)},
-  volume    = {8},
-  number    = {10},
-  year      = {2017}
+@article{bramassort2017,
+  author  = {B{\'e}renger Bramas},
+  title   = {A Novel Hybrid Quicksort Algorithm Vectorized Using {AVX-512} on {Intel} {Skylake}},
+  journal = {International Journal of Advanced Computer Science and Applications (IJACSA)},
+  volume  = {8},
+  number  = {10},
+  pages   = {337--344},
+  year    = {2017}
 }
 
-@article{morton1966zorder,
-  author  = {Guy Macdonald Morton},
-  title   = {A Computer Oriented Geodetic Data Base and a New Technique in File Sequencing},
-  journal = {IBM Technical Report},
-  year    = {1966}
+@techreport{morton1966zorder,
+  author      = {Guy Macdonald Morton},
+  title       = {A Computer Oriented Geodetic Data Base and a New Technique in File Sequencing},
+  institution = {IBM Ltd.},
+  address     = {Ottawa, Canada},
+  year        = {1966}
+}
+
+@article{musser1997introsort,
+  author  = {David R. Musser},
+  title   = {Introspective Sorting and Selection Algorithms},
+  journal = {Software: Practice and Experience},
+  volume  = {27},
+  number  = {8},
+  pages   = {983--993},
+  year    = {1997}
+}
+
+@inproceedings{batcher1968sorting,
+  author    = {Kenneth E. Batcher},
+  title     = {Sorting Networks and Their Applications},
+  booktitle = {Proceedings of the AFIPS Spring Joint Computer Conference},
+  pages     = {307--314},
+  year      = {1968}
+}
+
+@book{knuth1998taocp3,
+  author    = {Donald E. Knuth},
+  title     = {The Art of Computer Programming, Volume 3: Sorting and Searching},
+  edition   = {2nd},
+  publisher = {Addison-Wesley},
+  year      = {1998}
+}
+
+@article{hoare1962quicksort,
+  author  = {C. A. R. Hoare},
+  title   = {Quicksort},
+  journal = {The Computer Journal},
+  volume  = {5},
+  number  = {1},
+  pages   = {10--16},
+  year    = {1962}
+}
+
+@misc{peters2002timsort,
+  author       = {Tim Peters},
+  title        = {\texttt{listsort.txt}: {Timsort} Design Description},
+  year         = {2002},
+  howpublished = {CPython Source Repository, Python Software Foundation}
+}
+
+@manual{intel2024sdm,
+  title        = {Intel\textsuperscript{\textregistered} 64 and {IA-32} Architectures Software Developer's Manual},
+  organization = {Intel Corporation},
+  year         = {2024},
+  note         = {BMI2 (\texttt{PEXT}/\texttt{PDEP}) and AVX-512 Instruction Set Reference}
+}
+
+@manual{amd2024apm,
+  title        = {{AMD64} Architecture Programmer's Manual, Volume 3: General-Purpose and System Instructions},
+  organization = {Advanced Micro Devices, Inc.},
+  year         = {2024},
+  note         = {Hardware BMI2 and Zen 3/4/5 AVX-512 Execution Characteristics}
 }
