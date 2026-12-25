@@ -39,7 +39,7 @@ jobs:
             native_arch: "OFF"
             mode: Portable Scalar (Zero-SIGILL)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Configure & Build
         run: |
@@ -60,7 +60,7 @@ jobs:
     name: Windows (MSVC Release)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup MSVC Developer Environment
         uses: ilammy/msvc-dev-cmd@v1
