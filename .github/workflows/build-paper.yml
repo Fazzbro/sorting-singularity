@@ -1,0 +1,49 @@
+name: Build arXiv LaTeX Paper (PDF + .bbl + Bundle)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'paper/pextradix.tex'
+      - 'paper/references.bib'
+      - '.github/workflows/build-paper.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-arxiv-paper:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile pextradix.tex with pdflatex + bibtex (TeX Live)
+        uses: xu-cheng/latex-action@v3
+        with:
+          root_file: pextradix.tex
+          working_directory: paper
+          compiler: latexmk
+          args: -pdf -bibtex -interaction=nonstopmode -file-line-error
+
+      - name: Verify Zero Undefined Citations or References & Package arXiv Tarball
+        run: |
+          cd paper
+          ls -la pextradix.pdf pextradix.bbl
+          if grep -E "LaTeX Warning: (Citation|Reference) .* undefined" pextradix.log; then
+            echo "ERROR: Undefined citations or references detected!"
+            exit 1
+          fi
+          mkdir -p ../arxiv_bundle_tmp
+          cp pextradix.tex pextradix.bbl ../arxiv_bundle_tmp/
+          tar -czf ../pextradix_arxiv_v1.tar.gz -C ../arxiv_bundle_tmp pextradix.tex pextradix.bbl
+          ls -lh ../pextradix_arxiv_v1.tar.gz
+
+      - name: Upload Compiled PDF, .bbl, and arXiv .tar.gz Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: arxiv-paper-bundle
+          path: |
+            paper/pextradix.pdf
+            paper/pextradix.bbl
+            paper/pextradix.log
+            pextradix_arxiv_v1.tar.gz
