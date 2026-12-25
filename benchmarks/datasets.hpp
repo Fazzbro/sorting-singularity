@@ -9,9 +9,12 @@
 #include <string>
 #include <vector>
 #include <array>
+#include "singularity/types.hpp"
 
 namespace singularity {
 namespace datasets {
+
+using ::singularity::FixedStr16;
 
 enum class DistKind {
     RandomFull32,       // 1. Random full-range signed 32-bit integers
@@ -37,13 +40,6 @@ std::vector<int32_t> generate_i32(DistKind kind, size_t n, uint64_t seed = 0x123
 std::vector<int64_t> generate_i64(DistKind kind, size_t n, uint64_t seed = 0x123456789ABCDEF0ULL);
 std::vector<float>   generate_f32(size_t n, bool include_specials = false, uint64_t seed = 0xCAFEBABE12345678ULL);
 std::vector<double>  generate_f64(size_t n, bool include_specials = false, uint64_t seed = 0xDEADBEEF87654321ULL);
-
-struct FixedStr16 {
-    std::array<char, 16> bytes;
-    bool operator<(const FixedStr16& o) const noexcept;
-    bool operator>(const FixedStr16& o) const noexcept;
-    bool operator==(const FixedStr16& o) const noexcept;
-};
 
 std::vector<FixedStr16> generate_fixed_str16(size_t n, uint64_t seed = 0x9988776655443322ULL);
 

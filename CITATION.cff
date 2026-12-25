@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+title: "PextRadix & Sorting Singularity: Hardware-Compressed Active-Bit Radix Sorting"
+message: "If you use PextRadix or Sorting Singularity in academic research, benchmarks, or production software, please cite this repository."
+type: software
+authors:
+  - alias: "Fazzbro"
+    name-particle: ""
+repository-code: "https://github.com/Fazzbro/sorting-singularity"
+url: "https://github.com/Fazzbro/sorting-singularity"
+license: Apache-2.0
+version: "3.0.0"
+date-released: "2026-12-25"
+keywords:
+  - sorting
+  - radix-sort
+  - bmi2
+  - pext
+  - pdep
+  - avx2
+  - avx-512
+  - simd
+  - algorithms
+  - high-performance-computing
+abstract: >-
+  PextRadix and Sorting Singularity implement hardware-compressed active-bit
+  radix sorting using x86-64 BMI2 PEXT/PDEP instructions combined with an
+  entropy-aware SIMD vectorized sorting engine (AVX2/AVX-512) and runtime
+  CPUID safety dispatch. By compressing scattered active-bit supports of
+  cardinality k into ceil(k/r) tightly packed radix passes, PextRadix
+  achieves bit-entropy-support optimality on 3D Morton codes, composite SQL
+  keys, Snowflake IDs, and quantized IEEE-754 floats.

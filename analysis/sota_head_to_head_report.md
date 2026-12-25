@@ -127,7 +127,7 @@ All numbers are **median ms** over **15 independent random seeds** (5 seeds at $
 
 ## 5. Visualization
 
-![PextRadix & SingularitySort vs Official SOTA](file:///C:/Users/NEW/.gemini/antigravity/scratch/sorting-singularity/benchmarks/results/sota_pext_breakthrough.png)
+![PextRadix & SingularitySort vs Official SOTA](../benchmarks/results/sota_pext_breakthrough.png)
 
 ---
 

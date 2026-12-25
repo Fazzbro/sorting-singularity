@@ -15,7 +15,17 @@
 //   5. [PAR4 KEY] 4-Thread Parallel Radix-Hybrid Engine (`singularity_sort_parallel_key_i32`).
 // =============================================================================
 
-#include "final_algorithm.hpp"
+#include "singularity/singularity_sort.hpp"
+#include "singularity/cpu_dispatch.hpp"
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <thread>
+#include <vector>
+
+#if defined(__AVX2__) && !defined(SINGULARITY_PORTABLE_ONLY)
+#define SINGULARITY_HAS_AVX2 1
 #include "avx2_kernels.hpp"
 #include "baselines.hpp"
 #include <immintrin.h>
@@ -24,13 +34,12 @@
 #else
 #include <x86intrin.h>
 #endif
-#include <algorithm>
-#include <cmath>
-#include <cstring>
-#include <thread>
-#include <vector>
+#else
+#define SINGULARITY_HAS_AVX2 0
+#endif
 
 namespace singularity {
+#if SINGULARITY_HAS_AVX2
 namespace final_detail {
 
 // -----------------------------------------------------------------------------
@@ -150,6 +159,83 @@ inline void sort64_i32_reg(int32_t* p) noexcept {
     _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 56), a7);
 }
 
+// -----------------------------------------------------------------------------
+// Compact 2 KB L1-Resident uint8_t Compress LUT (4x smaller than 8 KB int32 LUT!)
+// -----------------------------------------------------------------------------
+struct PermLut32U8 {
+    alignas(64) uint8_t table[256][8];
+    constexpr PermLut32U8() : table{} {
+        for (int m = 0; m < 256; ++m) {
+            int left = 0;
+            for (int i = 0; i < 8; ++i) if ((m >> i) & 1) ++left;
+            int lp = 0, rp = left;
+            for (int i = 0; i < 8; ++i) {
+                if ((m >> i) & 1) table[m][lp++] = static_cast<uint8_t>(i);
+                else              table[m][rp++] = static_cast<uint8_t>(i);
+            }
+        }
+    }
+};
+inline constexpr PermLut32U8 kPermLut32U8{};
+
+inline void sort128_i32_reg(int32_t* p) noexcept {
+    sort64_i32_reg(p);
+    sort64_i32_reg(p + 64);
+
+    __m256i a0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 0));
+    __m256i a1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 8));
+    __m256i a2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 16));
+    __m256i a3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 24));
+    __m256i a4 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 32));
+    __m256i a5 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 40));
+    __m256i a6 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 48));
+    __m256i a7 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 56));
+
+    __m256i r0 = avx2::reverse8_i32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 120)));
+    __m256i r1 = avx2::reverse8_i32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 112)));
+    __m256i r2 = avx2::reverse8_i32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 104)));
+    __m256i r3 = avx2::reverse8_i32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 96)));
+    __m256i r4 = avx2::reverse8_i32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 88)));
+    __m256i r5 = avx2::reverse8_i32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 80)));
+    __m256i r6 = avx2::reverse8_i32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 72)));
+    __m256i r7 = avx2::reverse8_i32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 64)));
+
+    __m256i lo0 = _mm256_min_epi32(a0, r0), hi7 = _mm256_max_epi32(a0, r0);
+    __m256i lo1 = _mm256_min_epi32(a1, r1), hi6 = _mm256_max_epi32(a1, r1);
+    __m256i lo2 = _mm256_min_epi32(a2, r2), hi5 = _mm256_max_epi32(a2, r2);
+    __m256i lo3 = _mm256_min_epi32(a3, r3), hi4 = _mm256_max_epi32(a3, r3);
+    __m256i lo4 = _mm256_min_epi32(a4, r4), hi3 = _mm256_max_epi32(a4, r4);
+    __m256i lo5 = _mm256_min_epi32(a5, r5), hi2 = _mm256_max_epi32(a5, r5);
+    __m256i lo6 = _mm256_min_epi32(a6, r6), hi1 = _mm256_max_epi32(a6, r6);
+    __m256i lo7 = _mm256_min_epi32(a7, r7), hi0 = _mm256_max_epi32(a7, r7);
+
+    // Finish lower 64 (bitonic -> sorted)
+    cmp_exch(lo0, lo4); cmp_exch(lo1, lo5); cmp_exch(lo2, lo6); cmp_exch(lo3, lo7);
+    merge32_from_bitonic(lo0, lo1, lo2, lo3);
+    merge32_from_bitonic(lo4, lo5, lo6, lo7);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 0),  lo0);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 8),  lo1);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 16), lo2);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 24), lo3);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 32), lo4);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 40), lo5);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 48), lo6);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 56), lo7);
+
+    // Finish upper 64 (bitonic -> sorted)
+    cmp_exch(hi0, hi4); cmp_exch(hi1, hi5); cmp_exch(hi2, hi6); cmp_exch(hi3, hi7);
+    merge32_from_bitonic(hi0, hi1, hi2, hi3);
+    merge32_from_bitonic(hi4, hi5, hi6, hi7);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 64),  hi0);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 72),  hi1);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 80),  hi2);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 88),  hi3);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 96),  hi4);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 104), hi5);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 112), hi6);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 120), hi7);
+}
+
 inline void sort_small_64_i32(int32_t* p, size_t n) noexcept {
     if (n <= 32) {
         avx2::sort_small_i32_avx2(p, n);
@@ -159,10 +245,22 @@ inline void sort_small_64_i32(int32_t* p, size_t n) noexcept {
         sort64_i32_reg(p);
         return;
     }
-    alignas(32) int32_t buf[64];
+    if (n < 64) {
+        alignas(32) int32_t buf[64];
+        std::memcpy(buf, p, n * sizeof(int32_t));
+        for (size_t i = n; i < 64; ++i) buf[i] = INT32_MAX;
+        sort64_i32_reg(buf);
+        std::memcpy(p, buf, n * sizeof(int32_t));
+        return;
+    }
+    if (n == 128) {
+        sort128_i32_reg(p);
+        return;
+    }
+    alignas(32) int32_t buf[128];
     std::memcpy(buf, p, n * sizeof(int32_t));
-    for (size_t i = n; i < 64; ++i) buf[i] = INT32_MAX;
-    sort64_i32_reg(buf);
+    for (size_t i = n; i < 128; ++i) buf[i] = INT32_MAX;
+    sort128_i32_reg(buf);
     std::memcpy(p, buf, n * sizeof(int32_t));
 }
 
@@ -316,83 +414,214 @@ inline void sort_small_32_i64(int64_t* p, size_t n) noexcept {
     std::memcpy(p, buf, n * sizeof(int64_t));
 }
 
+inline void sort64_i64_reg(int64_t* p) noexcept {
+    sort32_i64_reg(p);
+    sort32_i64_reg(p + 32);
+
+    __m256i a0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 0));
+    __m256i a1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 4));
+    __m256i a2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 8));
+    __m256i a3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 12));
+    __m256i a4 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 16));
+    __m256i a5 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 20));
+    __m256i a6 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 24));
+    __m256i a7 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 28));
+
+    __m256i r0 = reverse4_i64(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 60)));
+    __m256i r1 = reverse4_i64(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 56)));
+    __m256i r2 = reverse4_i64(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 52)));
+    __m256i r3 = reverse4_i64(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 48)));
+    __m256i r4 = reverse4_i64(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 44)));
+    __m256i r5 = reverse4_i64(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 40)));
+    __m256i r6 = reverse4_i64(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 36)));
+    __m256i r7 = reverse4_i64(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 32)));
+
+    __m256i lo0 = min_i64(a0, r0), hi7 = max_i64(a0, r0);
+    __m256i lo1 = min_i64(a1, r1), hi6 = max_i64(a1, r1);
+    __m256i lo2 = min_i64(a2, r2), hi5 = max_i64(a2, r2);
+    __m256i lo3 = min_i64(a3, r3), hi4 = max_i64(a3, r3);
+    __m256i lo4 = min_i64(a4, r4), hi3 = max_i64(a4, r4);
+    __m256i lo5 = min_i64(a5, r5), hi2 = max_i64(a5, r5);
+    __m256i lo6 = min_i64(a6, r6), hi1 = max_i64(a6, r6);
+    __m256i lo7 = min_i64(a7, r7), hi0 = max_i64(a7, r7);
+
+    cmp_exch_i64(lo0, lo4); cmp_exch_i64(lo1, lo5); cmp_exch_i64(lo2, lo6); cmp_exch_i64(lo3, lo7);
+    merge16_from_bitonic_i64(lo0, lo1, lo2, lo3);
+    merge16_from_bitonic_i64(lo4, lo5, lo6, lo7);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 0),  lo0);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 4),  lo1);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 8),  lo2);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 12), lo3);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 16), lo4);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 20), lo5);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 24), lo6);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 28), lo7);
+
+    cmp_exch_i64(hi0, hi4); cmp_exch_i64(hi1, hi5); cmp_exch_i64(hi2, hi6); cmp_exch_i64(hi3, hi7);
+    merge16_from_bitonic_i64(hi0, hi1, hi2, hi3);
+    merge16_from_bitonic_i64(hi4, hi5, hi6, hi7);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 32), hi0);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 36), hi1);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 40), hi2);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 44), hi3);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 48), hi4);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 52), hi5);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 56), hi6);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + 60), hi7);
+}
+
+inline void sort_small_64_i64(int64_t* p, size_t n) noexcept {
+    if (n <= 32) {
+        sort_small_32_i64(p, n);
+        return;
+    }
+    if (n == 64) {
+        sort64_i64_reg(p);
+        return;
+    }
+    alignas(32) int64_t buf[64];
+    std::memcpy(buf, p, n * sizeof(int64_t));
+    for (size_t i = n; i < 64; ++i) buf[i] = INT64_MAX;
+    sort64_i64_reg(buf);
+    std::memcpy(p, buf, n * sizeof(int64_t));
+}
+
 // =============================================================================
-// 2x-Unrolled AVX2-LUT Double-Ended Partitioners (int32_t & int64_t)
+// Singularity-VQ: 4x-Unrolled Branchless Bidirectional Block Partitioners
+//   - AVX-512 path: native single-instruction _mm512_mask_compressstoreu (0 LUT!)
+//   - AVX2 path: 4x-unrolled (32 i32 / 16 i64 per iter) with branchless cmov
+//     pointer selection (eliminates ~468K random branch mispredicts per 1M sort!)
 // =============================================================================
 template <bool StrictLess = true>
 inline size_t partition_i32_unrolled(int32_t* data, size_t n, int32_t pivot) noexcept {
-    if (n < 48) return avx2::partition_i32_avx2<StrictLess>(data, n, pivot);
+#if defined(__AVX512F__)
+    if (n >= 160) {
+        const __m512i v_piv = _mm512_set1_epi32(pivot);
+        __m512i vl0 = _mm512_loadu_si512(reinterpret_cast<const void*>(data));
+        __m512i vl1 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + 16));
+        __m512i vr0 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + n - 32));
+        __m512i vr1 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + n - 16));
+
+        int32_t* r_lo = data + 32;
+        int32_t* r_hi = data + n - 32;
+        int32_t* w_lo = data;
+        int32_t* w_hi = data + n;
+
+        auto part16 = [&](__m512i v) noexcept {
+            const __mmask16 m = StrictLess ? _mm512_cmplt_epi32_mask(v, v_piv)
+                                           : _mm512_cmple_epi32_mask(v, v_piv);
+            const int k = static_cast<int>(popcnt32(static_cast<uint32_t>(m)));
+            const int rk = 16 - k;
+            _mm512_mask_compressstoreu_epi32(w_lo, m, v);
+            _mm512_mask_compressstoreu_epi32(w_hi - rk, static_cast<__mmask16>(~m), v);
+            w_lo += k;
+            w_hi -= rk;
+        };
+
+        while (r_lo + 32 <= r_hi) {
+            const bool take_left = static_cast<ptrdiff_t>(r_lo - w_lo) <= static_cast<ptrdiff_t>(w_hi - r_hi);
+            const int32_t* src = take_left ? r_lo : (r_hi - 32);
+            r_lo += take_left ? 32 : 0;
+            r_hi -= take_left ? 0 : 32;
+
+            __m512i v0 = _mm512_loadu_si512(reinterpret_cast<const void*>(src));
+            __m512i v1 = _mm512_loadu_si512(reinterpret_cast<const void*>(src + 16));
+            part16(v0);
+            part16(v1);
+        }
+
+        int32_t tail[32];
+        const ptrdiff_t rem = r_hi - r_lo;
+        for (ptrdiff_t i = 0; i < rem; ++i) tail[i] = r_lo[i];
+
+        part16(vl0); part16(vl1); part16(vr0); part16(vr1);
+        for (ptrdiff_t i = 0; i < rem; ++i) {
+            bool go_left = StrictLess ? (tail[i] < pivot) : (tail[i] <= pivot);
+            if (go_left) *w_lo++ = tail[i];
+            else *--w_hi = tail[i];
+        }
+        return static_cast<size_t>(w_lo - data);
+    }
+#endif
+    if (n < 96) return avx2::partition_i32_avx2<StrictLess>(data, n, pivot);
+
+    // Save initial 32 left + 32 right edge elements on stack ONCE before loop ->
+    // frees 8 YMM registers so the hot partition loop has ZERO YMM register spills!
+    alignas(64) int32_t edge[64];
+    std::memcpy(edge,      data,          32 * sizeof(int32_t));
+    std::memcpy(edge + 32, data + n - 32, 32 * sizeof(int32_t));
 
     const __m256i v_piv = _mm256_set1_epi32(pivot);
     const __m256i v_all1 = _mm256_set1_epi32(-1);
 
-    __m256i vl0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data));
-    __m256i vl1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + 8));
-    __m256i vr0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + n - 16));
-    __m256i vr1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + n - 8));
-
-    int32_t* r_lo = data + 16;
-    int32_t* r_hi = data + n - 16;
+    int32_t* r_lo = data + 32;
+    int32_t* r_hi = data + n - 32;
     int32_t* w_lo = data;
     int32_t* w_hi = data + n;
 
     auto part1 = [&](__m256i v) noexcept {
         __m256i cmp = StrictLess ? _mm256_cmpgt_epi32(v_piv, v)
                                  : _mm256_xor_si256(_mm256_cmpgt_epi32(v, v_piv), v_all1);
-        const int mask = _mm256_movemask_ps(_mm256_castsi256_ps(cmp));
-        const __m256i perm = _mm256_permutevar8x32_epi32(v, _mm256_load_si256(reinterpret_cast<const __m256i*>(avx2::kPermLut32.table[mask])));
-        const int k = avx2::kPermLut32.popcnt[mask];
+        const uint32_t mask = static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(cmp)));
+        const __m256i idx = _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(kPermLut32U8.table[mask])));
+        const __m256i perm = _mm256_permutevar8x32_epi32(v, idx);
+        const int k = static_cast<int>(popcnt32(mask));
         _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_lo), perm);
         _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_hi - 8), perm);
         w_lo += k; w_hi -= (8 - k);
     };
 
-    while (r_lo + 16 <= r_hi) {
-        __m256i v0, v1;
-        if (static_cast<ptrdiff_t>(r_lo - w_lo) <= static_cast<ptrdiff_t>(w_hi - r_hi)) {
-            v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(r_lo));
-            v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(r_lo + 8));
-            r_lo += 16;
-        } else {
-            r_hi -= 16;
-            v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(r_hi));
-            v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(r_hi + 8));
-        }
+    while (r_lo + 32 <= r_hi) {
+        const bool take_left = static_cast<ptrdiff_t>(r_lo - w_lo) <= static_cast<ptrdiff_t>(w_hi - r_hi);
+        const int32_t* src = take_left ? r_lo : (r_hi - 32);
+        r_lo += take_left ? 32 : 0;
+        r_hi -= take_left ? 0 : 32;
 
-        __m256i cmp0 = StrictLess ? _mm256_cmpgt_epi32(v_piv, v0)
-                                  : _mm256_xor_si256(_mm256_cmpgt_epi32(v0, v_piv), v_all1);
-        __m256i cmp1 = StrictLess ? _mm256_cmpgt_epi32(v_piv, v1)
-                                  : _mm256_xor_si256(_mm256_cmpgt_epi32(v1, v_piv), v_all1);
+        // 2-way interleaved pairs: hides 11-cycle cmp->movemask->LUT->vpermd latency with 0 YMM spills!
+        auto part2 = [&](__m256i va, __m256i vb) noexcept {
+            __m256i ca = StrictLess ? _mm256_cmpgt_epi32(v_piv, va)
+                                    : _mm256_xor_si256(_mm256_cmpgt_epi32(va, v_piv), v_all1);
+            __m256i cb = StrictLess ? _mm256_cmpgt_epi32(v_piv, vb)
+                                    : _mm256_xor_si256(_mm256_cmpgt_epi32(vb, v_piv), v_all1);
+            const uint32_t ma = static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(ca)));
+            const uint32_t mb = static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(cb)));
+            const __m256i ia = _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(kPermLut32U8.table[ma])));
+            const __m256i ib = _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(kPermLut32U8.table[mb])));
+            const __m256i pa = _mm256_permutevar8x32_epi32(va, ia);
+            const __m256i pb = _mm256_permutevar8x32_epi32(vb, ib);
+            const int ka = static_cast<int>(popcnt32(ma));
+            const int kb = static_cast<int>(popcnt32(mb));
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_lo), pa);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_hi - 8), pa);
+            w_lo += ka; w_hi -= (8 - ka);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_lo), pb);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_hi - 8), pb);
+            w_lo += kb; w_hi -= (8 - kb);
+        };
 
-        const int m0 = _mm256_movemask_ps(_mm256_castsi256_ps(cmp0));
-        const int m1 = _mm256_movemask_ps(_mm256_castsi256_ps(cmp1));
-
-        const __m256i p0 = _mm256_permutevar8x32_epi32(v0, _mm256_load_si256(reinterpret_cast<const __m256i*>(avx2::kPermLut32.table[m0])));
-        const __m256i p1 = _mm256_permutevar8x32_epi32(v1, _mm256_load_si256(reinterpret_cast<const __m256i*>(avx2::kPermLut32.table[m1])));
-
-        const int k0 = avx2::kPermLut32.popcnt[m0];
-        const int k1 = avx2::kPermLut32.popcnt[m1];
-
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_lo), p0);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_hi - 8), p0);
-        w_lo += k0; w_hi -= (8 - k0);
-
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_lo), p1);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_hi - 8), p1);
-        w_lo += k1; w_hi -= (8 - k1);
+        __m256i v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + 0));
+        __m256i v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + 8));
+        __m256i v2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + 16));
+        __m256i v3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + 24));
+        part2(v0, v1);
+        part2(v2, v3);
     }
 
-    int32_t tail[16];
+    int32_t tail[32];
     const ptrdiff_t rem = r_hi - r_lo;
     for (ptrdiff_t i = 0; i < rem; ++i) tail[i] = r_lo[i];
 
-    part1(vl0); part1(vl1); part1(vr0);
+    for (int e = 0; e < 56; e += 8) {
+        part1(_mm256_load_si256(reinterpret_cast<const __m256i*>(edge + e)));
+    }
     {
-        __m256i cmp = StrictLess ? _mm256_cmpgt_epi32(v_piv, vr1)
-                                 : _mm256_xor_si256(_mm256_cmpgt_epi32(vr1, v_piv), v_all1);
-        const int mask = _mm256_movemask_ps(_mm256_castsi256_ps(cmp));
-        const __m256i perm = _mm256_permutevar8x32_epi32(vr1, _mm256_load_si256(reinterpret_cast<const __m256i*>(avx2::kPermLut32.table[mask])));
-        const int k = avx2::kPermLut32.popcnt[mask];
+        __m256i vr3 = _mm256_load_si256(reinterpret_cast<const __m256i*>(edge + 56));
+        __m256i cmp = StrictLess ? _mm256_cmpgt_epi32(v_piv, vr3)
+                                 : _mm256_xor_si256(_mm256_cmpgt_epi32(vr3, v_piv), v_all1);
+        const uint32_t mask = static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(cmp)));
+        const __m256i idx = _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(kPermLut32U8.table[mask])));
+        const __m256i perm = _mm256_permutevar8x32_epi32(vr3, idx);
+        const int k = static_cast<int>(popcnt32(mask));
         alignas(32) int32_t tmp[8];
         _mm256_store_si256(reinterpret_cast<__m256i*>(tmp), perm);
         for (int i = 0; i < k; ++i) *w_lo++ = tmp[i];
@@ -408,68 +637,127 @@ inline size_t partition_i32_unrolled(int32_t* data, size_t n, int32_t pivot) noe
 
 template <bool StrictLess = true>
 inline size_t partition_i64_unrolled(int64_t* data, size_t n, int64_t pivot) noexcept {
-    if (n < 24) return avx2::partition_i64_avx2<StrictLess>(data, n, pivot);
+#if defined(__AVX512F__)
+    if (n >= 80) {
+        const __m512i v_piv = _mm512_set1_epi64(pivot);
+        __m512i vl0 = _mm512_loadu_si512(reinterpret_cast<const void*>(data));
+        __m512i vl1 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + 8));
+        __m512i vr0 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + n - 16));
+        __m512i vr1 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + n - 8));
+
+        int64_t* r_lo = data + 16;
+        int64_t* r_hi = data + n - 16;
+        int64_t* w_lo = data;
+        int64_t* w_hi = data + n;
+
+        auto part8 = [&](__m512i v) noexcept {
+            const __mmask8 m = StrictLess ? _mm512_cmplt_epi64_mask(v, v_piv)
+                                          : _mm512_cmple_epi64_mask(v, v_piv);
+            const int k = static_cast<int>(popcnt32(static_cast<uint32_t>(m)));
+            const int rk = 8 - k;
+            _mm512_mask_compressstoreu_epi64(w_lo, m, v);
+            _mm512_mask_compressstoreu_epi64(w_hi - rk, static_cast<__mmask8>(~m), v);
+            w_lo += k;
+            w_hi -= rk;
+        };
+
+        while (r_lo + 16 <= r_hi) {
+            const bool take_left = static_cast<ptrdiff_t>(r_lo - w_lo) <= static_cast<ptrdiff_t>(w_hi - r_hi);
+            const int64_t* src = take_left ? r_lo : (r_hi - 16);
+            r_lo += take_left ? 16 : 0;
+            r_hi -= take_left ? 0 : 16;
+
+            __m512i v0 = _mm512_loadu_si512(reinterpret_cast<const void*>(src));
+            __m512i v1 = _mm512_loadu_si512(reinterpret_cast<const void*>(src + 8));
+            part8(v0);
+            part8(v1);
+        }
+
+        int64_t tail[16];
+        const ptrdiff_t rem = r_hi - r_lo;
+        for (ptrdiff_t i = 0; i < rem; ++i) tail[i] = r_lo[i];
+
+        part8(vl0); part8(vl1); part8(vr0); part8(vr1);
+        for (ptrdiff_t i = 0; i < rem; ++i) {
+            bool go_left = StrictLess ? (tail[i] < pivot) : (tail[i] <= pivot);
+            if (go_left) *w_lo++ = tail[i];
+            else *--w_hi = tail[i];
+        }
+        return static_cast<size_t>(w_lo - data);
+    }
+#endif
+    if (n < 48) return avx2::partition_i64_avx2<StrictLess>(data, n, pivot);
+
+    // Save initial 16 left + 16 right edge elements on stack ONCE before loop -> 0 YMM spills!
+    alignas(64) int64_t edge[32];
+    std::memcpy(edge,      data,          16 * sizeof(int64_t));
+    std::memcpy(edge + 16, data + n - 16, 16 * sizeof(int64_t));
 
     const __m256i v_piv = _mm256_set1_epi64x(pivot);
     const __m256i v_all1 = _mm256_set1_epi64x(-1);
-    __m256i vl0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data));
-    __m256i vl1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + 4));
-    __m256i vr0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + n - 8));
-    __m256i vr1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + n - 4));
 
-    int64_t* r_lo = data + 8;
-    int64_t* r_hi = data + n - 8;
+    int64_t* r_lo = data + 16;
+    int64_t* r_hi = data + n - 16;
     int64_t* w_lo = data;
     int64_t* w_hi = data + n;
 
     auto part1 = [&](__m256i v) noexcept {
         __m256i cmp = StrictLess ? _mm256_cmpgt_epi64(v_piv, v)
                                  : _mm256_xor_si256(_mm256_cmpgt_epi64(v, v_piv), v_all1);
-        const int mask = _mm256_movemask_pd(_mm256_castsi256_pd(cmp));
+        const uint32_t mask = static_cast<uint32_t>(_mm256_movemask_pd(_mm256_castsi256_pd(cmp)));
         const __m256i perm = _mm256_permutevar8x32_epi32(v, _mm256_load_si256(reinterpret_cast<const __m256i*>(avx2::kPermLut64.table[mask])));
-        const int k = avx2::kPermLut64.popcnt[mask];
+        const int k = static_cast<int>(popcnt32(mask));
         _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_lo), perm);
         _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_hi - 4), perm);
         w_lo += k; w_hi -= (4 - k);
     };
 
-    while (r_lo + 8 <= r_hi) {
-        __m256i v0, v1;
-        if (static_cast<ptrdiff_t>(r_lo - w_lo) <= static_cast<ptrdiff_t>(w_hi - r_hi)) {
-            v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(r_lo));
-            v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(r_lo + 4));
-            r_lo += 8;
-        } else {
-            r_hi -= 8;
-            v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(r_hi));
-            v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(r_hi + 4));
-        }
-        __m256i c0 = StrictLess ? _mm256_cmpgt_epi64(v_piv, v0) : _mm256_xor_si256(_mm256_cmpgt_epi64(v0, v_piv), v_all1);
-        __m256i c1 = StrictLess ? _mm256_cmpgt_epi64(v_piv, v1) : _mm256_xor_si256(_mm256_cmpgt_epi64(v1, v_piv), v_all1);
-        const int m0 = _mm256_movemask_pd(_mm256_castsi256_pd(c0));
-        const int m1 = _mm256_movemask_pd(_mm256_castsi256_pd(c1));
-        const __m256i p0 = _mm256_permutevar8x32_epi32(v0, _mm256_load_si256(reinterpret_cast<const __m256i*>(avx2::kPermLut64.table[m0])));
-        const __m256i p1 = _mm256_permutevar8x32_epi32(v1, _mm256_load_si256(reinterpret_cast<const __m256i*>(avx2::kPermLut64.table[m1])));
-        const int k0 = avx2::kPermLut64.popcnt[m0];
-        const int k1 = avx2::kPermLut64.popcnt[m1];
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_lo), p0);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_hi - 4), p0);
-        w_lo += k0; w_hi -= (4 - k0);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_lo), p1);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_hi - 4), p1);
-        w_lo += k1; w_hi -= (4 - k1);
+    while (r_lo + 16 <= r_hi) {
+        const bool take_left = static_cast<ptrdiff_t>(r_lo - w_lo) <= static_cast<ptrdiff_t>(w_hi - r_hi);
+        const int64_t* src = take_left ? r_lo : (r_hi - 16);
+        r_lo += take_left ? 16 : 0;
+        r_hi -= take_left ? 0 : 16;
+
+        auto part2 = [&](__m256i va, __m256i vb) noexcept {
+            __m256i ca = StrictLess ? _mm256_cmpgt_epi64(v_piv, va)
+                                    : _mm256_xor_si256(_mm256_cmpgt_epi64(va, v_piv), v_all1);
+            __m256i cb = StrictLess ? _mm256_cmpgt_epi64(v_piv, vb)
+                                    : _mm256_xor_si256(_mm256_cmpgt_epi64(vb, v_piv), v_all1);
+            const uint32_t ma = static_cast<uint32_t>(_mm256_movemask_pd(_mm256_castsi256_pd(ca)));
+            const uint32_t mb = static_cast<uint32_t>(_mm256_movemask_pd(_mm256_castsi256_pd(cb)));
+            const __m256i pa = _mm256_permutevar8x32_epi32(va, _mm256_load_si256(reinterpret_cast<const __m256i*>(avx2::kPermLut64.table[ma])));
+            const __m256i pb = _mm256_permutevar8x32_epi32(vb, _mm256_load_si256(reinterpret_cast<const __m256i*>(avx2::kPermLut64.table[mb])));
+            const int ka = static_cast<int>(popcnt32(ma));
+            const int kb = static_cast<int>(popcnt32(mb));
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_lo), pa);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_hi - 4), pa);
+            w_lo += ka; w_hi -= (4 - ka);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_lo), pb);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_hi - 4), pb);
+            w_lo += kb; w_hi -= (4 - kb);
+        };
+
+        __m256i v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + 0));
+        __m256i v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + 4));
+        __m256i v2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + 8));
+        __m256i v3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + 12));
+        part2(v0, v1);
+        part2(v2, v3);
     }
 
-    int64_t tail[8];
+    int64_t tail[16];
     const ptrdiff_t rem = r_hi - r_lo;
     for (ptrdiff_t i = 0; i < rem; ++i) tail[i] = r_lo[i];
 
-    part1(vl0); part1(vl1); part1(vr0);
+    for (int e = 0; e < 28; e += 4) {
+        part1(_mm256_load_si256(reinterpret_cast<const __m256i*>(edge + e)));
+    }
     {
-        __m256i cmp = StrictLess ? _mm256_cmpgt_epi64(v_piv, vr1) : _mm256_xor_si256(_mm256_cmpgt_epi64(vr1, v_piv), v_all1);
-        const int mask = _mm256_movemask_pd(_mm256_castsi256_pd(cmp));
-        const __m256i perm = _mm256_permutevar8x32_epi32(vr1, _mm256_load_si256(reinterpret_cast<const __m256i*>(avx2::kPermLut64.table[mask])));
-        const int k = avx2::kPermLut64.popcnt[mask];
+        __m256i vr3 = _mm256_load_si256(reinterpret_cast<const __m256i*>(edge + 28));
+        __m256i cmp = StrictLess ? _mm256_cmpgt_epi64(v_piv, vr3) : _mm256_xor_si256(_mm256_cmpgt_epi64(vr3, v_piv), v_all1);
+        const uint32_t mask = static_cast<uint32_t>(_mm256_movemask_pd(_mm256_castsi256_pd(cmp)));
+        const __m256i perm = _mm256_permutevar8x32_epi32(vr3, _mm256_load_si256(reinterpret_cast<const __m256i*>(avx2::kPermLut64.table[mask])));
+        const int k = static_cast<int>(popcnt32(mask));
         alignas(32) int64_t tmp[4];
         _mm256_store_si256(reinterpret_cast<__m256i*>(tmp), perm);
         for (int i = 0; i < k; ++i) *w_lo++ = tmp[i];
@@ -787,68 +1075,69 @@ inline void sort3(T& a, T& b, T& c) noexcept {
     if (b < a) std::swap(a, b);
 }
 
-inline int32_t select_pivot_i32(int32_t* a, size_t n) noexcept {
-    if (n > 1024) {
-        // Sample 16 strided elements across [0, n), sort in 2 YMM registers, take exact median!
-        alignas(32) int32_t s[16];
-        const size_t step = (n - 1) >> 4;
-        for (size_t k = 0; k < 16; ++k) s[k] = a[k * step];
-        __m256i v0 = avx2::sort8_i32_reg(_mm256_load_si256(reinterpret_cast<const __m256i*>(s)));
-        __m256i v1 = avx2::sort8_i32_reg(_mm256_load_si256(reinterpret_cast<const __m256i*>(s + 8)));
-        merge16_sorted(v0, v1);
-        _mm256_store_si256(reinterpret_cast<__m256i*>(s), v0);
-        return s[7];
+template <typename T>
+struct PivotInfo {
+    T pivot;
+    bool heavy_dup;
+    bool likely_min;
+};
+
+inline PivotInfo<int32_t> select_pivot_vq_i32(int32_t* a, size_t n) noexcept {
+    if (n > 256) {
+        // 3-vector 24-sample AVX2 median-of-3: touches ONLY 3 cache lines instead of 16!
+        __m256i v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a));
+        __m256i v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + (n >> 1) - 4));
+        __m256i v2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + n - 8));
+        __m256i mn01 = _mm256_min_epi32(v0, v1);
+        __m256i mx01 = _mm256_max_epi32(v0, v1);
+        __m256i med8 = avx2::sort8_i32_reg(_mm256_max_epi32(mn01, _mm256_min_epi32(mx01, v2)));
+        alignas(32) int32_t s[8];
+        _mm256_store_si256(reinterpret_cast<__m256i*>(s), med8);
+        const int32_t p = s[3];
+        const bool likely_min = (s[0] == p);
+        const bool heavy_dup = likely_min || (s[2] == p && s[4] == p);
+        return {p, heavy_dup, likely_min};
     }
     const size_t half = n >> 1;
-    if (n > 128) {
-        sort3(a[0], a[half], a[n - 1]);
-        sort3(a[1], a[half - 1], a[n - 2]);
-        sort3(a[2], a[half + 1], a[n - 3]);
-        sort3(a[half - 1], a[half], a[half + 1]);
-        return a[half];
-    }
     sort3(a[0], a[half], a[n - 1]);
-    return a[half];
+    return {a[half], false, false};
 }
 
-inline int64_t select_pivot_i64(int64_t* a, size_t n) noexcept {
-    if (n > 1024) {
-        alignas(32) int64_t s[8];
-        const size_t step = (n - 1) >> 3;
-        for (size_t k = 0; k < 8; ++k) s[k] = a[k * step];
-        __m256i v0 = sort4_i64_reg(_mm256_load_si256(reinterpret_cast<const __m256i*>(s)));
-        __m256i v1 = sort4_i64_reg(_mm256_load_si256(reinterpret_cast<const __m256i*>(s + 4)));
-        merge8_sorted_i64(v0, v1);
-        _mm256_store_si256(reinterpret_cast<__m256i*>(s), v0);
-        return s[3];
+inline PivotInfo<int64_t> select_pivot_vq_i64(int64_t* a, size_t n) noexcept {
+    if (n > 128) {
+        // 3-vector 12-sample AVX2 median-of-3: touches ONLY 3 cache lines!
+        __m256i v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a));
+        __m256i v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + (n >> 1) - 2));
+        __m256i v2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + n - 4));
+        __m256i mn01 = min_i64(v0, v1);
+        __m256i mx01 = max_i64(v0, v1);
+        __m256i med4 = sort4_i64_reg(max_i64(mn01, min_i64(mx01, v2)));
+        alignas(32) int64_t s[4];
+        _mm256_store_si256(reinterpret_cast<__m256i*>(s), med4);
+        const int64_t p = s[1];
+        const bool likely_min = (s[0] == p);
+        const bool heavy_dup = likely_min || (s[1] == s[2]);
+        return {p, heavy_dup, likely_min};
     }
     const size_t half = n >> 1;
-    if (n > 128) {
-        sort3(a[0], a[half], a[n - 1]);
-        sort3(a[1], a[half - 1], a[n - 2]);
-        sort3(a[2], a[half + 1], a[n - 3]);
-        sort3(a[half - 1], a[half], a[half + 1]);
-        return a[half];
-    }
     sort3(a[0], a[half], a[n - 1]);
-    return a[half];
+    return {a[half], false, false};
 }
 
 template <typename T>
-inline void defeat_patterns(T* a, size_t n, size_t split) noexcept {
-    const size_t l_size = split, r_size = n - split;
+inline void defeat_patterns_sides(T* a, size_t l_size, size_t r_start, size_t r_size) noexcept {
     if (l_size >= 64) {
         std::swap(a[0], a[l_size / 4]);
-        std::swap(a[split - 1], a[split - l_size / 4]);
+        std::swap(a[l_size - 1], a[l_size - l_size / 4]);
         if (l_size > 128) {
             std::swap(a[1], a[l_size / 4 + 1]);
             std::swap(a[2], a[l_size / 4 + 2]);
-            std::swap(a[split - 2], a[split - (l_size / 4 + 1)]);
-            std::swap(a[split - 3], a[split - (l_size / 4 + 2)]);
+            std::swap(a[l_size - 2], a[l_size - (l_size / 4 + 1)]);
+            std::swap(a[l_size - 3], a[l_size - (l_size / 4 + 2)]);
         }
     }
     if (r_size >= 64) {
-        T* r = a + split;
+        T* r = a + r_start;
         std::swap(r[0], r[r_size / 4]);
         std::swap(r[r_size - 1], r[r_size - r_size / 4]);
         if (r_size > 128) {
@@ -860,13 +1149,19 @@ inline void defeat_patterns(T* a, size_t n, size_t split) noexcept {
     }
 }
 
+template <typename T>
+inline void defeat_patterns(T* a, size_t n, size_t split) noexcept {
+    defeat_patterns_sides(a, split, split, n - split);
+}
+
 void cmp_i32_loop(int32_t* a, size_t n, int bad_allowed, bool leftmost) noexcept {
     while (true) {
-        if (n <= 64) {
+        if (n <= 128) {
             sort_small_64_i32(a, n);
             return;
         }
-        const int32_t pivot = select_pivot_i32(a, n);
+        const auto pi = select_pivot_vq_i32(a, n);
+        const int32_t pivot = pi.pivot;
         if (!leftmost && !(a[-1] < pivot)) {
             const size_t eq_end = partition_i32_unrolled<false>(a, n, pivot);
             if (eq_end < (n >> 3)) {
@@ -881,7 +1176,9 @@ void cmp_i32_loop(int32_t* a, size_t n, int bad_allowed, bool leftmost) noexcept
             continue;
         }
         const size_t split = partition_i32_unrolled<true>(a, n, pivot);
-        const size_t l_size = split, r_size = n - split;
+        size_t l_size = split;
+        size_t r_start = split;
+        size_t r_size = n - split;
         if (l_size == 0) {
             const size_t eq_end = partition_i32_unrolled<false>(a, n, pivot);
             if (eq_end < (n >> 3)) {
@@ -895,19 +1192,26 @@ void cmp_i32_loop(int32_t* a, size_t n, int bad_allowed, bool leftmost) noexcept
             a += eq_end; n -= eq_end; leftmost = false;
             continue;
         }
-        if ((l_size < (n >> 3)) || (r_size < (n >> 3))) {
+        if (pi.heavy_dup && r_size > 64) {
+            const size_t eq_cnt = partition_i32_unrolled<false>(a + r_start, r_size, pivot);
+            r_start += eq_cnt;
+            r_size -= eq_cnt;
+        }
+        if ((l_size < (n >> 3)) || (r_size < (n >> 3) && r_start == split)) {
             if (--bad_allowed == 0) {
-                std::make_heap(a, a + n);
-                std::sort_heap(a, a + n);
+                std::make_heap(a, a + l_size);
+                std::sort_heap(a, a + l_size);
+                std::make_heap(a + r_start, a + r_start + r_size);
+                std::sort_heap(a + r_start, a + r_start + r_size);
                 return;
             }
-            defeat_patterns(a, n, split);
+            defeat_patterns_sides(a, l_size, r_start, r_size);
         }
         if (l_size < r_size) {
             cmp_i32_loop(a, l_size, bad_allowed, leftmost);
-            a += l_size; n = r_size; leftmost = false;
+            a += r_start; n = r_size; leftmost = false;
         } else {
-            cmp_i32_loop(a + l_size, r_size, bad_allowed, false);
+            cmp_i32_loop(a + r_start, r_size, bad_allowed, false);
             n = l_size;
         }
     }
@@ -915,11 +1219,12 @@ void cmp_i32_loop(int32_t* a, size_t n, int bad_allowed, bool leftmost) noexcept
 
 void cmp_i64_loop(int64_t* a, size_t n, int bad_allowed, bool leftmost) noexcept {
     while (true) {
-        if (n <= 32) {
-            sort_small_32_i64(a, n);
+        if (n <= 64) {
+            sort_small_64_i64(a, n);
             return;
         }
-        const int64_t pivot = select_pivot_i64(a, n);
+        const auto pi = select_pivot_vq_i64(a, n);
+        const int64_t pivot = pi.pivot;
         if (!leftmost && !(a[-1] < pivot)) {
             const size_t eq_end = partition_i64_unrolled<false>(a, n, pivot);
             if (eq_end < (n >> 3)) {
@@ -934,7 +1239,9 @@ void cmp_i64_loop(int64_t* a, size_t n, int bad_allowed, bool leftmost) noexcept
             continue;
         }
         const size_t split = partition_i64_unrolled<true>(a, n, pivot);
-        const size_t l_size = split, r_size = n - split;
+        size_t l_size = split;
+        size_t r_start = split;
+        size_t r_size = n - split;
         if (l_size == 0) {
             const size_t eq_end = partition_i64_unrolled<false>(a, n, pivot);
             if (eq_end < (n >> 3)) {
@@ -948,19 +1255,26 @@ void cmp_i64_loop(int64_t* a, size_t n, int bad_allowed, bool leftmost) noexcept
             a += eq_end; n -= eq_end; leftmost = false;
             continue;
         }
-        if ((l_size < (n >> 3)) || (r_size < (n >> 3))) {
+        if (pi.heavy_dup && r_size > 32) {
+            const size_t eq_cnt = partition_i64_unrolled<false>(a + r_start, r_size, pivot);
+            r_start += eq_cnt;
+            r_size -= eq_cnt;
+        }
+        if ((l_size < (n >> 3)) || (r_size < (n >> 3) && r_start == split)) {
             if (--bad_allowed == 0) {
-                std::make_heap(a, a + n);
-                std::sort_heap(a, a + n);
+                std::make_heap(a, a + l_size);
+                std::sort_heap(a, a + l_size);
+                std::make_heap(a + r_start, a + r_start + r_size);
+                std::sort_heap(a + r_start, a + r_start + r_size);
                 return;
             }
-            defeat_patterns(a, n, split);
+            defeat_patterns_sides(a, l_size, r_start, r_size);
         }
         if (l_size < r_size) {
             cmp_i64_loop(a, l_size, bad_allowed, leftmost);
-            a += l_size; n = r_size; leftmost = false;
+            a += r_start; n = r_size; leftmost = false;
         } else {
-            cmp_i64_loop(a + l_size, r_size, bad_allowed, false);
+            cmp_i64_loop(a + r_start, r_size, bad_allowed, false);
             n = l_size;
         }
     }
@@ -1321,7 +1635,7 @@ void msd_key_i64(int64_t* data, size_t n, int shift, int min_shift) {
     }
 }
 
-inline bool str16_less_fast(const datasets::FixedStr16& a, const datasets::FixedStr16& b) noexcept {
+inline bool str16_less_fast(const FixedStr16& a, const FixedStr16& b) noexcept {
     uint64_t a0, b0;
     std::memcpy(&a0, a.bytes.data(), 8);
     std::memcpy(&b0, b.bytes.data(), 8);
@@ -1333,7 +1647,7 @@ inline bool str16_less_fast(const datasets::FixedStr16& a, const datasets::Fixed
     return bswap64(a1) < bswap64(b1);
 }
 
-void msd_str16(datasets::FixedStr16* data, size_t n, int byte_idx) {
+void msd_str16(FixedStr16* data, size_t n, int byte_idx) {
     if (n <= 256 || byte_idx >= 16) { std::sort(data, data + n, str16_less_fast); return; }
     size_t count[256] = {};
     for (size_t i = 0; i < n; ++i) ++count[static_cast<uint8_t>(data[i].bytes[byte_idx])];
@@ -1378,14 +1692,14 @@ inline uint64_t splitmix64(uint64_t& x) noexcept {
 
 void singularity_sort_cmp_i32(int32_t* data, size_t n) {
     if (n <= 1) return;
-    if (n <= 64) { final_detail::sort_small_64_i32(data, n); return; }
+    if (n <= 128) { final_detail::sort_small_64_i32(data, n); return; }
     if (final_detail::try_adaptive_order_sort(data, n)) return;
     final_detail::cmp_i32_loop(data, n, final_detail::log2_floor(n) + 1, true);
 }
 
 void singularity_sort_cmp_i64(int64_t* data, size_t n) {
     if (n <= 1) return;
-    if (n <= 32) { final_detail::sort_small_32_i64(data, n); return; }
+    if (n <= 64) { final_detail::sort_small_64_i64(data, n); return; }
     if (final_detail::try_adaptive_order_sort(data, n)) return;
     final_detail::cmp_i64_loop(data, n, final_detail::log2_floor(n) + 1, true);
 }
@@ -1546,7 +1860,7 @@ void singularity_sort_key_f64(double* data, size_t n) {
     final_detail::double_to_sortable_i64(data, valid_n);
 }
 
-void singularity_sort_str16(datasets::FixedStr16* data, size_t n) {
+void singularity_sort_str16(FixedStr16* data, size_t n) {
     if (n <= 1) return;
     final_detail::msd_str16(data, n, 0);
 }
@@ -1726,5 +2040,181 @@ void singularity_sort_parallel_key_i32(int32_t* data, size_t n) {
         for (int t = 1; t < kT; ++t) workers[t - 1].join();
     }
 }
+
+void singularity_sort_cmp_u32(uint32_t* data, size_t n) {
+    if (n <= 1) return;
+    const __m256i v_sign = _mm256_set1_epi32(static_cast<int32_t>(0x80000000u));
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + i));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + i), _mm256_xor_si256(v, v_sign));
+    }
+    for (; i < n; ++i) data[i] ^= 0x80000000u;
+    singularity_sort_cmp_i32(reinterpret_cast<int32_t*>(data), n);
+    i = 0;
+    for (; i + 8 <= n; i += 8) {
+        __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + i));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + i), _mm256_xor_si256(v, v_sign));
+    }
+    for (; i < n; ++i) data[i] ^= 0x80000000u;
+}
+
+void singularity_sort_cmp_u64(uint64_t* data, size_t n) {
+    if (n <= 1) return;
+    const __m256i v_sign = _mm256_set1_epi64x(static_cast<int64_t>(0x8000000000000000ULL));
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + i));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + i), _mm256_xor_si256(v, v_sign));
+    }
+    for (; i < n; ++i) data[i] ^= 0x8000000000000000ULL;
+    singularity_sort_cmp_i64(reinterpret_cast<int64_t*>(data), n);
+    i = 0;
+    for (; i + 4 <= n; i += 4) {
+        __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + i));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + i), _mm256_xor_si256(v, v_sign));
+    }
+    for (; i < n; ++i) data[i] ^= 0x8000000000000000ULL;
+}
+
+void singularity_sort_key_u32(uint32_t* data, size_t n) {
+    if (n <= 1) return;
+    for (size_t i = 0; i < n; ++i) data[i] ^= 0x80000000u;
+    singularity_sort_key_i32(reinterpret_cast<int32_t*>(data), n);
+    for (size_t i = 0; i < n; ++i) data[i] ^= 0x80000000u;
+}
+
+void singularity_sort_key_u64(uint64_t* data, size_t n) {
+    if (n <= 1) return;
+    pext_radix_inplace_u64(data, n);
+}
+
+// =============================================================================
+// Unified Entropy-Aware Hybrid Router (v3 Best-of-All-Worlds O(1) Engine)
+// =============================================================================
+void singularity_sort_hybrid_i64(int64_t* data, size_t n) {
+    if (n <= 1) return;
+    if (n <= 2048 || !can_use_fast_pext_avx2()) {
+        singularity_sort_cmp_i64(data, n);
+        return;
+    }
+    if (final_detail::try_adaptive_order_sort(data, n)) return;
+    const uint64_t u0 = avx2::to_ordered_u64(data[0]);
+    uint64_t diff_est = 0ULL;
+    const size_t step = std::max<size_t>(1, n >> 9);
+    for (size_t i = 0; i < n; i += step) diff_est |= (avx2::to_ordered_u64(data[i]) ^ u0);
+    diff_est |= (avx2::to_ordered_u64(data[n - 1]) ^ u0);
+    if (final_detail::popcnt64(diff_est) <= 24u) {
+        pext_radix_inplace_i64(data, n);
+    } else {
+        singularity_sort_cmp_i64(data, n);
+    }
+}
+
+void singularity_sort_hybrid_u64(uint64_t* data, size_t n) {
+    if (n <= 1) return;
+    if (n <= 2048 || !can_use_fast_pext_avx2()) {
+        singularity_sort_cmp_u64(data, n);
+        return;
+    }
+    const uint64_t u0 = data[0];
+    uint64_t diff_est = 0ULL;
+    const size_t step = std::max<size_t>(1, n >> 9);
+    for (size_t i = 0; i < n; i += step) diff_est |= (data[i] ^ u0);
+    diff_est |= (data[n - 1] ^ u0);
+    if (final_detail::popcnt64(diff_est) <= 24u) {
+        pext_radix_inplace_u64(data, n);
+    } else {
+        singularity_sort_cmp_u64(data, n);
+    }
+}
+
+void singularity_sort_hybrid_i32(int32_t* data, size_t n) {
+    if (n <= 1) return;
+    if (n <= 4096 || !can_use_fast_pext_avx2()) {
+        singularity_sort_cmp_i32(data, n);
+        return;
+    }
+    if (final_detail::try_adaptive_order_sort(data, n)) return;
+    const uint32_t u0 = avx2::to_ordered_u32(data[0]);
+    uint32_t diff_est = 0u;
+    const size_t step = std::max<size_t>(1, n >> 9);
+    for (size_t i = 0; i < n; i += step) diff_est |= (avx2::to_ordered_u32(data[i]) ^ u0);
+    diff_est |= (avx2::to_ordered_u32(data[n - 1]) ^ u0);
+    if (final_detail::popcnt32(diff_est) <= 13u) {
+        pext_radix_inplace_i32(data, n);
+    } else {
+        singularity_sort_cmp_i32(data, n);
+    }
+}
+
+void singularity_sort_hybrid_u32(uint32_t* data, size_t n) {
+    if (n <= 1) return;
+    for (size_t i = 0; i < n; ++i) data[i] ^= 0x80000000u;
+    singularity_sort_hybrid_i32(reinterpret_cast<int32_t*>(data), n);
+    for (size_t i = 0; i < n; ++i) data[i] ^= 0x80000000u;
+}
+
+void singularity_sort_hybrid_f32(float* data, size_t n) {
+    if (n <= 1) return;
+    const size_t valid_n = avx2::segregate_nans(data, n);
+    if (valid_n <= 1) return;
+    final_detail::float_to_sortable_i32_avx2(data, valid_n);
+    singularity_sort_hybrid_i32(reinterpret_cast<int32_t*>(data), valid_n);
+    final_detail::float_to_sortable_i32_avx2(data, valid_n);
+}
+
+void singularity_sort_hybrid_f64(double* data, size_t n) {
+    if (n <= 1) return;
+    const size_t valid_n = avx2::segregate_nans(data, n);
+    if (valid_n <= 1) return;
+    final_detail::double_to_sortable_i64(data, valid_n);
+    singularity_sort_hybrid_i64(reinterpret_cast<int64_t*>(data), valid_n);
+    final_detail::double_to_sortable_i64(data, valid_n);
+}
+
+#else // SINGULARITY_HAS_AVX2 == 0 (100% Portable Scalar Fallback — Zero SIGILL!)
+
+namespace portable_detail {
+template <typename FloatT>
+inline size_t segregate_nans_portable(FloatT* data, size_t n) noexcept {
+    size_t l = 0, r = n;
+    while (l < r) {
+        if (!(data[l] == data[l])) { --r; std::swap(data[l], data[r]); }
+        else ++l;
+    }
+    return r;
+}
+} // namespace portable_detail
+
+void singularity_sort_cmp_i32(int32_t* data, size_t n) { if (n > 1) std::sort(data, data + n); }
+void singularity_sort_cmp_u32(uint32_t* data, size_t n) { if (n > 1) std::sort(data, data + n); }
+void singularity_sort_cmp_i64(int64_t* data, size_t n) { if (n > 1) std::sort(data, data + n); }
+void singularity_sort_cmp_u64(uint64_t* data, size_t n) { if (n > 1) std::sort(data, data + n); }
+void singularity_sort_cmp_f32(float* data, size_t n) {
+    const size_t v = portable_detail::segregate_nans_portable(data, n);
+    if (v > 1) std::sort(data, data + v);
+}
+void singularity_sort_cmp_f64(double* data, size_t n) {
+    const size_t v = portable_detail::segregate_nans_portable(data, n);
+    if (v > 1) std::sort(data, data + v);
+}
+void singularity_sort_key_i32(int32_t* data, size_t n) { singularity_sort_cmp_i32(data, n); }
+void singularity_sort_key_u32(uint32_t* data, size_t n) { singularity_sort_cmp_u32(data, n); }
+void singularity_sort_key_i64(int64_t* data, size_t n) { singularity_sort_cmp_i64(data, n); }
+void singularity_sort_key_u64(uint64_t* data, size_t n) { singularity_sort_cmp_u64(data, n); }
+void singularity_sort_key_f32(float* data, size_t n) { singularity_sort_cmp_f32(data, n); }
+void singularity_sort_key_f64(double* data, size_t n) { singularity_sort_cmp_f64(data, n); }
+void singularity_sort_str16(FixedStr16* data, size_t n) { if (n > 1) std::sort(data, data + n); }
+void singularity_sort_parallel_i32(int32_t* data, size_t n) { singularity_sort_cmp_i32(data, n); }
+void singularity_sort_parallel_key_i32(int32_t* data, size_t n) { singularity_sort_cmp_i32(data, n); }
+void singularity_sort_hybrid_i32(int32_t* data, size_t n) { singularity_sort_cmp_i32(data, n); }
+void singularity_sort_hybrid_u32(uint32_t* data, size_t n) { singularity_sort_cmp_u32(data, n); }
+void singularity_sort_hybrid_i64(int64_t* data, size_t n) { singularity_sort_cmp_i64(data, n); }
+void singularity_sort_hybrid_u64(uint64_t* data, size_t n) { singularity_sort_cmp_u64(data, n); }
+void singularity_sort_hybrid_f32(float* data, size_t n) { singularity_sort_cmp_f32(data, n); }
+void singularity_sort_hybrid_f64(double* data, size_t n) { singularity_sort_cmp_f64(data, n); }
+
+#endif // SINGULARITY_HAS_AVX2
 
 } // namespace singularity

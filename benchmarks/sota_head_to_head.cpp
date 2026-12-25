@@ -287,8 +287,26 @@ int main() {
     std::cout << "====================================================================================\n";
 
     struct Sparse64Case { const char* name; std::vector<int64_t>(*gen)(size_t, uint64_t); };
+    auto gen_morton_3d_24bit = [](size_t n, uint64_t seed) {
+        std::mt19937_64 rng(seed);
+        std::vector<int64_t> v(n);
+        auto part1by2 = [](uint64_t x) noexcept {
+            x &= 0x1FFFFFULL;
+            x = (x | (x << 32)) & 0x001F00000000FFFFULL;
+            x = (x | (x << 16)) & 0x001F0000FF0000FFULL;
+            x = (x | (x << 8))  & 0x100F00F00F00F00FULL;
+            x = (x | (x << 4))  & 0x10C30C30C30C30C3ULL;
+            x = (x | (x << 2))  & 0x1249249249249249ULL;
+            return x;
+        };
+        for (size_t i = 0; i < n; ++i) {
+            v[i] = static_cast<int64_t>((part1by2(rng() & 0xFF) << 2) | (part1by2(rng() & 0xFF) << 1) | part1by2(rng() & 0xFF));
+        }
+        return v;
+    };
     const Sparse64Case s2_cases[] = {
         {"morton_3d_21bit",       gen_morton_3d_21bit},
+        {"morton_3d_24bit",       gen_morton_3d_24bit},
         {"composite_sql_18bit",   gen_composite_sql_18bit},
         {"snowflake_16bit",       gen_snowflake_16bit},
         {"sparse_telemetry_12bit",gen_sparse_telemetry_12bit},
@@ -319,6 +337,10 @@ int main() {
                bench_multi_seed<int64_t>(N1, SEEDS, gen, pext_radix_inplace_i64));
         report("Suite2_i64", c.name, N1, "PextRadix_LSD_Stable",
                bench_multi_seed<int64_t>(N1, SEEDS, gen, pext_radix_lsd_i64));
+        report("Suite2_i64", c.name, N1, "Singularity_v3_Hybrid",
+               bench_multi_seed<int64_t>(N1, SEEDS, gen, singularity_sort_hybrid_i64));
+        report("Suite2_i64", c.name, N1, "PextRadix_Parallel4T",
+               bench_multi_seed<int64_t>(N1, SEEDS, gen, [](int64_t* p, size_t n){ pext_radix_parallel_i64(p, n, 4); }));
     }
 
     // Large scale 10M Morton 3D + Composite SQL + Random32
@@ -345,6 +367,8 @@ int main() {
                bench_multi_seed<int64_t>(N10, 5, gen, pext_radix_inplace_i64));
         report("Suite3_10M", "morton_3d_21bit_i64", N10, "PextRadix_LSD_Stable",
                bench_multi_seed<int64_t>(N10, 5, gen, pext_radix_lsd_i64));
+        report("Suite3_10M", "morton_3d_21bit_i64", N10, "PextRadix_Parallel4T",
+               bench_multi_seed<int64_t>(N10, 5, gen, [](int64_t* p, size_t n){ pext_radix_parallel_i64(p, n, 4); }));
     }
     {
         std::cout << "\n[Suite3 / int32 / PARALLEL APPLES-TO-APPLES / random_full32 / N=10M (40 MB)]\n";

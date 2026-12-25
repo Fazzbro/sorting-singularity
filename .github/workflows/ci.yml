@@ -1,0 +1,74 @@
+name: CI (Linux Clang/GCC, Windows MSVC, Portable Fallback)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (${{ matrix.compiler }} / ${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: clang++
+            build_type: Release
+            native_arch: "ON"
+            mode: Native Release
+          - compiler: g++
+            build_type: Release
+            native_arch: "ON"
+            mode: Native Release
+          - compiler: clang++
+            build_type: Debug
+            native_arch: "ON"
+            mode: Native Debug
+          - compiler: g++
+            build_type: Release
+            native_arch: "OFF"
+            mode: Portable Scalar (Zero-SIGILL)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure & Build
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} \
+            -DSINGULARITY_ENABLE_NATIVE_ARCH=${{ matrix.native_arch }}
+          cmake --build build
+
+      - name: Run CTest Verification
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Verify CMake Install Packaging
+        if: matrix.compiler == 'clang++' && matrix.build_type == 'Release'
+        run: cmake --install build --prefix "${{ runner.temp }}/singularity_install"
+
+  windows:
+    name: Windows (MSVC Release)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSVC Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure & Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+
+      - name: Run CTest Verification
+        run: ctest --test-dir build --output-on-failure

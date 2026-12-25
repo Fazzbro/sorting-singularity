@@ -1,0 +1,30 @@
+name: Bug Report
+description: Report a correctness bug, crash, sanitizer failure, or build error
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Bug Description
+      description: Clear description of the bug or unexpected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproducer
+    attributes:
+      label: Minimal Reproducer
+      description: Input array, seed, or failing CTest command.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Hardware & Compiler
+      placeholder: "e.g. AMD Ryzen 5 5500H (AVX2/BMI2), Windows 11, MSVC 19.51 / Ubuntu 24.04, Clang 21"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Build / Sanitizer Output
+      render: shell

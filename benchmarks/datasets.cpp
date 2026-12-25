@@ -29,16 +29,6 @@ const char* dist_name(DistKind kind) noexcept {
     return "unknown";
 }
 
-bool FixedStr16::operator<(const FixedStr16& o) const noexcept {
-    return std::memcmp(bytes.data(), o.bytes.data(), 16) < 0;
-}
-bool FixedStr16::operator>(const FixedStr16& o) const noexcept {
-    return std::memcmp(bytes.data(), o.bytes.data(), 16) > 0;
-}
-bool FixedStr16::operator==(const FixedStr16& o) const noexcept {
-    return std::memcmp(bytes.data(), o.bytes.data(), 16) == 0;
-}
-
 std::vector<int32_t> generate_i32(DistKind kind, size_t n, uint64_t seed) {
     std::vector<int32_t> v(n);
     std::mt19937_64 rng(seed);

@@ -5,8 +5,20 @@ on:
   push:
     paths:
       - '.github/workflows/linux-sota-benchmark.yml'
+      - 'include/singularity/**'
       - 'algorithms/pext_radix.*'
+      - 'algorithms/final_algorithm.*'
       - 'benchmarks/sota_head_to_head.cpp'
+
+permissions:
+  contents: read
+
+env:
+  # Cryptographically pinned upstream SOTA commit SHAs for reproducibility & supply-chain security
+  HIGHWAY_SHA: fd647c28e405dc590de3761544da11520ed0861e
+  X86_SIMD_SORT_SHA: f752fdfccf9d70e31db7d17ba9d6beee8e0910bd
+  IPS4O_SHA: 1ceaeda624fb098b0be499a26412af1654cdc8e6
+  SKA_SORT_SHA: 2c14d4bf7b667032ed28a481065f721385e33849
 
 jobs:
   linux-sota:
@@ -14,11 +26,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Print Linux CPU & Compiler Info
+      - name: Print Linux CPU, Compiler & Pinned SOTA Manifest
         run: |
           lscpu | grep -E "Model name|CPU\(s\):|Flags" || true
           clang++ --version
           g++ --version
+          echo "Pinned Highway:       ${HIGHWAY_SHA}"
+          echo "Pinned x86-simd-sort: ${X86_SIMD_SORT_SHA}"
+          echo "Pinned IPS4o:         ${IPS4O_SHA}"
+          echo "Pinned ska_sort:      ${SKA_SORT_SHA}"
 
       - name: Build & Verify Core Tests (CTest)
         run: |
@@ -26,13 +42,21 @@ jobs:
           cmake --build build
           ctest --test-dir build --output-on-failure
 
-      - name: Clone & Build Official SOTA Libraries (Google Highway VQSort, Intel x86-simd-sort, IPS4o, ska_sort)
+      - name: Clone & Build Pinned Official SOTA Libraries
         run: |
           mkdir -p third_party
-          git clone --depth 1 https://github.com/google/highway third_party/highway
-          git clone --depth 1 https://github.com/intel/x86-simd-sort third_party/x86-simd-sort
-          git clone --depth 1 https://github.com/ips4o/ips4o third_party/ips4o
-          git clone --depth 1 https://github.com/skarupke/ska_sort third_party/ska_sort
+          clone_pin() {
+            local url="$1" dir="$2" sha="$3"
+            git init "$dir"
+            git -C "$dir" remote add origin "$url"
+            git -C "$dir" fetch --depth 1 origin "$sha"
+            git -C "$dir" checkout --detach FETCH_HEAD
+          }
+          clone_pin https://github.com/google/highway third_party/highway "${HIGHWAY_SHA}"
+          clone_pin https://github.com/intel/x86-simd-sort third_party/x86-simd-sort "${X86_SIMD_SORT_SHA}"
+          clone_pin https://github.com/ips4o/ips4o third_party/ips4o "${IPS4O_SHA}"
+          clone_pin https://github.com/skarupke/ska_sort third_party/ska_sort "${SKA_SORT_SHA}"
+
           cmake -S third_party/highway -B third_party/highway/build_hwy -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ \
             -DHWY_ENABLE_TESTS=OFF -DHWY_ENABLE_EXAMPLES=OFF
@@ -47,11 +71,19 @@ jobs:
             -Ithird_party/ska_sort benchmarks/sota_ska_wrapper.cpp -o build/sota_ska_wrapper.o
           clang++ -O3 -march=native -mavx2 -mbmi2 -mpopcnt -std=c++20 -pthread \
             -DENABLE_GOOGLE_VQSORT -DENABLE_X86_SIMD_SORT \
-            -Ialgorithms -Ibenchmarks -Ithird_party/highway -Ithird_party/ips4o/include \
+            -Iinclude -Ialgorithms -Ibenchmarks -Ithird_party/highway -Ithird_party/ips4o/include \
             -Ithird_party/tbb_stub -Ithird_party/x86-simd-sort/src \
             benchmarks/sota_head_to_head.cpp build/sota_ska_wrapper.o \
-            build/libsingularity_core.a \
+            build/libsingularity_core.a build/libsingularity.a \
             third_party/highway/build_hwy/libhwy_contrib.a \
             third_party/highway/build_hwy/libhwy.a \
             -o build/sota_head_to_head
-          ./build/sota_head_to_head
+          ./build/sota_head_to_head | tee build/sota_linux_log.txt
+
+      - name: Upload SOTA Benchmark Log & CSV Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-sota-results
+          path: |
+            build/sota_linux_log.txt
+            benchmarks/results/sota_head_to_head.csv

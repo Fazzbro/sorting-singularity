@@ -4,6 +4,7 @@ Reads benchmarks/results/final_results.csv, computes exact speedups & IQR-based
 confidence levels against best baselines (reporting wins AND losses), writes
 analysis/comparison.csv, and generates summary charts.
 """
+from pathlib import Path
 import csv
 import os
 from collections import defaultdict
@@ -12,7 +13,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-ROOT = r"C:\Users\NEW\.gemini\antigravity\scratch\sorting-singularity"
+ROOT = str(Path(__file__).resolve().parent.parent)
 CSV_IN = os.path.join(ROOT, "benchmarks", "results", "final_results.csv")
 CSV_OUT = os.path.join(ROOT, "analysis", "comparison.csv")
 os.makedirs(os.path.join(ROOT, "analysis"), exist_ok=True)

@@ -1,9 +1,48 @@
 # PextRadix & PROJECT: SORTING SINGULARITY
-## Hardware-Compressed Active-Bit Radix Sorting & Autonomous Algorithm Research
+## Hardware-Compressed Active-Bit Radix Sorting & `Singularity-VQ` v3
 
-An end-to-end algorithmic discovery and systems-engineering research project targeting high-throughput sorting on modern x86-64 AVX2/AVX-512 + BMI2 processors — benchmarked across **4 distinct CPUs, 2 operating systems, and 2 compilers** (Linux Clang 21 on **AMD EPYC 7763**, **Intel Xeon 6973P-C Granite Rapids**, and **AMD EPYC 9V45 Zen 5**, plus Windows MSVC 19.51 on **AMD Ryzen 5 5500H**).
+[![CI](https://github.com/Fazzbro/sorting-singularity/actions/workflows/ci.yml/badge.svg)](https://github.com/Fazzbro/sorting-singularity/actions/workflows/ci.yml)
+[![Security & Sanitizers](https://github.com/Fazzbro/sorting-singularity/actions/workflows/sanitizers.yml/badge.svg)](https://github.com/Fazzbro/sorting-singularity/actions/workflows/sanitizers.yml)
+[![Linux SOTA Benchmark](https://github.com/Fazzbro/sorting-singularity/actions/workflows/linux-sota-benchmark.yml/badge.svg)](https://github.com/Fazzbro/sorting-singularity/actions/workflows/linux-sota-benchmark.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C.svg)](CMakeLists.txt)
 
-> **Verification:** **4/4 CTest suites passed** on both Windows MSVC and Linux Clang 21 (`test_correctness`, `test_adversarial`, `test_stress`, `test_audit_torture` — 2,000 differential fuzzing trials + 8-thread concurrent stress + speculative-mismatch & `uint16_t` 65535–65537 boundary checks) and **0 memory errors under MSVC AddressSanitizer (`/fsanitize=address`)**.
+An end-to-end algorithmic discovery and systems-engineering research library targeting high-throughput sorting on modern x86-64 AVX2/AVX-512 + BMI2 processors — with **runtime `CPUID` safety dispatch** (explicitly guarding against `SIGILL` and slow microcoded AMD Zen 1/2 `PEXT`) and a zero-dependency CMake package (`singularity::singularity`).
+
+> **Verification:** **5/5 CTest suites passed** on Linux Clang/GCC, Windows MSVC, and portable scalar builds (`test_correctness`, `test_adversarial`, `test_stress`, `test_audit_torture`, `test_v3_comprehensive` — 2,000 differential fuzzing trials + 8-thread concurrent stress + speculative-mismatch, `uint16_t` 65535–65537, IEEE-754 `NaN`, and `(Key, Payload)` stability checks) with **0 errors under ASan, UBSan, TSan, and CodeQL**.
+
+---
+
+## Quick Start (`CMake FetchContent` & C++20 API)
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(sorting_singularity
+    GIT_REPOSITORY https://github.com/Fazzbro/sorting-singularity.git
+    GIT_TAG v3.0.0
+)
+set(SINGULARITY_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(SINGULARITY_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(sorting_singularity)
+target_link_libraries(your_app PRIVATE singularity::singularity)
+```
+
+```cpp
+#include <singularity/singularity_sort.hpp>
+#include <singularity/pext_radix.hpp>
+
+// 1. Unified entropy-aware hybrid sort (routes sparse -> PextRadix v3, dense -> Singularity-VQ, runs -> AVX2 merge)
+singularity::sort(keys.data(), keys.size());
+
+// 2. Strictly O(1)-space PextRadix (supports int64, uint64, int32, uint32, float, double)
+singularity::pext_radix_inplace_u64(morton_codes.data(), morton_codes.size());
+
+// 3. Multi-threaded lock-free work-stealing Parallel PextRadix (0 = auto hardware threads)
+singularity::pext_radix_parallel_i64(keys.data(), keys.size(), 4);
+
+// 4. Stable (Key, Payload) database record sorting via PEXT active-bit compression
+singularity::pext_radix_kv_lsd(rows.data(), rows.size(), [](const Row& r) { return r.composite_key; });
+```
 
 ---
 
@@ -134,10 +173,20 @@ sorting-singularity/
 │   ├── correctness.cpp               # Edge cases, negatives, INT_MIN/MAX, NaNs, stability
 │   ├── adversarial.cpp               # Anti-quicksort, push-front, 99%-skew, sawtooth killers
 │   ├── stress.cpp                    # 1,000-trial x 10-algorithm differential fuzzing
-│   └── audit_torture.cpp             # 7-part extreme adversarial audit + 2,000 fuzz + 8T stress
+│   ├── audit_torture.cpp             # 7-part extreme adversarial audit + 2,000 fuzz + 8T stress
+│   └── v3_comprehensive.cpp          # CPUID, unsigned, Micro-LSD, IEEE-754, KV stability, parallel
+├── include/singularity/              # Clean public C++20 headers (FetchContent / find_package ready)
+│   ├── types.hpp                     # FixedStr16 & KeyValue<K, V> (zero benchmark dependency)
+│   ├── cpu_dispatch.hpp              # Runtime CPUID + Zen 1/2 microcode PEXT guard
+│   ├── pext_radix.hpp                # PextRadix v3 (i32/u32/i64/u64/f32/f64, KV, parallel)
+│   └── singularity_sort.hpp          # Unified singularity::sort<T>() & Singularity-VQ API
+├── paper/
+│   ├── pextradix.tex                 # arXiv / SEA / ALENEX LaTeX manuscript
+│   └── references.bib                # Complete SOTA bibliography
 └── analysis/
     ├── analyze_results.py            # Reproducible statistical & plotting script
     ├── plot_sota_breakthrough.py     # Generates sota_pext_breakthrough.png
+    ├── requirements.txt              # Pinned Python analysis dependencies
     ├── comparison.csv                # Machine-readable speedup & confidence table
     ├── performance_report.md         # Phase 9 competitive evaluation (24/24 & 21/21 sweeps)
     └── sota_head_to_head_report.md   # Peer-review SOTA report & PEXT Decomposition Theorem
@@ -148,21 +197,33 @@ sorting-singularity/
 ## Build & Reproducibility Instructions
 
 ### Prerequisites
-- x86-64 CPU with **AVX2 + BMI2 + POPCNT + LZCNT** (AMD Zen 3+ / Intel Haswell+)
 - C++20 compiler (MSVC 19.3x+, Clang 15+, or GCC 12+) and CMake 3.20+
+- Hardware acceleration targets x86-64 with **AVX2 + fast BMI2** (Intel Haswell+ / AMD Zen 3+); legacy x86-64 / AMD Zen 1–2 / non-x86 CPUs fall back safely at runtime or with `-DSINGULARITY_ENABLE_NATIVE_ARCH=OFF`.
 
-### Build & Run All 4 Verification Suites (Windows MSVC + Ninja)
-```cmd
-call D:\VS_BuildTools\VC\Auxiliary\Build\vcvars64.bat
+### Build & Run All 5 Verification Suites (Linux / macOS / Windows Developer Command Prompt)
+```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-### Run Full Benchmark Suite (up to $10^8$ elements) & Regenerate Plots
-```cmd
-build\benchmark_lab.exe final benchmarks\results\final_results.csv
-python analysis\analyze_results.py
+### Build Zero-`SIGILL` Portable Fallback or Sanitizer (ASan + UBSan) Suite
+```bash
+# Portable baseline build (no AVX2/BMI2 flags required)
+cmake -S . -B build_portable -G Ninja -DCMAKE_BUILD_TYPE=Release -DSINGULARITY_ENABLE_NATIVE_ARCH=OFF
+cmake --build build_portable && ctest --test-dir build_portable --output-on-failure
+
+# ASan + UBSan security build (Linux Clang/GCC)
+cmake -S . -B build_asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSINGULARITY_ENABLE_SANITIZERS=ON
+cmake --build build_asan && ctest --test-dir build_asan --output-on-failure
+```
+
+### Run Real-World v3 Benchmarks & Regenerate Plots
+```bash
+./build/real_world_bench
+./build/benchmark_lab final benchmarks/results/final_results.csv
+pip install -r analysis/requirements.txt
+python analysis/analyze_results.py
 ```
 
 ### Reproduce SOTA Head-to-Head (`benchmarks/sota_head_to_head.cpp`)
@@ -178,7 +239,28 @@ Then compile `benchmarks/sota_ska_wrapper.cpp` (`/std:c++17`) and `benchmarks/so
 ---
 
 ## Known Limitations & Honest Engineering Boundaries
-1. **Stability:** `SingularitySort-CMP`, `SingularitySort-KEY`, and `PextRadix_InPlace_O1` are unstable. `PextRadix_LSD` is naturally stable for `(key, payload)` extensions when paired with a stable small-$N$ base case.
-2. **ISA Dependency:** Optimized specifically for x86-64 AVX2/BMI2. Pre-Zen-3 AMD CPUs (Zen/Zen+/Zen 2) have slow microcoded `PEXT`/`PDEP` (~18 cycles) and should use a `CPUID` guard to fall back to comparison sort.
-3. **Dense 32/64-Bit Random vs. Vectorized Quicksort (`Google VQSort` / `Intel x86-simd-sort`):** Vectorized SIMD Quicksort remains faster on dense uniform random inputs (`10.94–10.98 ms` vs `13.56 ms` on Linux Zen 3 AVX2; `6.22 ms` vs `10.96 ms` on Intel Granite Rapids AVX-512; `3.42 ms` vs `8.07 ms` on AMD Zen 5 AVX-512). `PextRadix` excels specifically when key entropy is scattered across fewer than full bit-width ($k \le 24$ active bits across 64 bits), where it beats Google `VQSort` on **5/5 workloads on Linux AVX2** and **4/5 workloads in strictly $O(1)$ space on Intel Granite Rapids AVX-512**.
+1. **Stability:** `SingularitySort-CMP`, `SingularitySort-KEY`, `PextRadix_InPlace_O1`, and `pext_radix_kv_inplace` are unstable. `PextRadix_LSD` and `pext_radix_kv_lsd` are strictly stable for arbitrary `(Key, Payload)` records.
+2. **ISA Dependency & Runtime Safety:** Accelerated kernels target x86-64 AVX2/AVX-512 + fast hardware BMI2. `include/singularity/cpu_dispatch.hpp` automatically verifies OS `XCR0` + CPUID flags and explicitly excludes slow microcoded AMD Zen 1/2 (`Family 0x17`), falling back cleanly to comparison/portable paths without `SIGILL`.
+3. **Dense 64-Bit Random vs. Sparse Active-Bit Entropy:** Standalone radix passes move more bytes than vectorized Quicksort on dense uniform 64-bit random keys ($k = 64$). The v3 unified router `singularity::sort()` resolves this by dispatching $k \le 24$ to **`PextRadix v3`** (with L1 Micro-LSD leaf completion) and $k > 24$ to **`Singularity-VQ`** (zero-spill 4×-unrolled branchless AVX2 / native AVX-512 `vpcompress` partitioner).
 4. **Auxiliary Memory on Natural Runs:** `SingularitySort-CMP` uses $O(\log N)$ stack on general inputs, and up to $O(\min(l_1, l_2))$ temporary merge buffer when $\le 32$ natural monotone runs are detected (TLS retention capped at 2 MB; larger merges allocate and immediately free a local buffer).
+
+---
+
+## Citation
+
+If you use `PextRadix` or `Sorting Singularity` in academic research or production systems, please cite using GitHub's **"Cite this repository"** button ([CITATION.cff](CITATION.cff)) or the BibTeX entry below (full LaTeX manuscript in [paper/pextradix.tex](paper/pextradix.tex)):
+
+```bibtex
+@software{fazzbro2026pextradix,
+  author  = {Fazzbro},
+  title   = {{PextRadix} and {Sorting Singularity}: Hardware-Compressed Active-Bit Radix Sorting},
+  year    = {2026},
+  version = {3.0.0},
+  license = {Apache-2.0},
+  url     = {https://github.com/Fazzbro/sorting-singularity}
+}
+```
+
+## License
+
+Licensed under the **Apache License, Version 2.0** — see [LICENSE](LICENSE) and [SECURITY.md](SECURITY.md) for details.

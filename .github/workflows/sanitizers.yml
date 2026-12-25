@@ -1,0 +1,82 @@
+name: Security & Sanitizers (ASan, UBSan, TSan, CodeQL)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  asan-ubsan:
+    name: Linux Clang ASan + UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build with ASan + UBSan (-fno-sanitize-recover=all)
+        run: |
+          cmake -S . -B build_asan -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DSINGULARITY_ENABLE_SANITIZERS=ON
+          cmake --build build_asan
+
+      - name: Run All CTest Suites under ASan + UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --test-dir build_asan --output-on-failure
+
+  tsan:
+    name: Linux Clang ThreadSanitizer (TSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build with ThreadSanitizer
+        run: |
+          cmake -S . -B build_tsan -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DSINGULARITY_ENABLE_TSAN=ON
+          cmake --build build_tsan
+
+      - name: Run Concurrency & Parallel Tests under TSan
+        env:
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+        run: ctest --test-dir build_tsan --output-on-failure -R "AuditTorture|V3Comprehensive"
+
+  codeql:
+    name: CodeQL C++ Security Analysis
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: cpp
+
+      - name: Build Library & Tests for CodeQL
+        run: |
+          cmake -S . -B build_ql -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER=g++
+          cmake --build build_ql
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3

@@ -103,3 +103,24 @@ To prevent benchmark overfitting, **all Phase 6 ablations were conducted exclusi
   - `scaling_random` ($N=10^8$): `FinalCMP` = `1,155.6 ms` (**2.80×** over `pdqsort`, **6.96×** over `std::sort`); `Final_ParallelCMP_4T` = `559.0 ms` (**5.79×** over `pdqsort`, **14.4×** over `std::sort`).
   - **Tier 2 In-Place Clean Sweep:** `FinalKEY` achieved **21 / 21 wins (100%)** against in-place `MSDSkaSort` (`1.46×–43.21×`), AND beat 40 MB-RAM `LSDRadix_11bit` at $N=10^7$ (`90.40 ms` vs `97.93 ms`, **1.08×**), `organ_pipe` (`0.983 ms`, **6.37×**), and `heldout_sparse_bits` (`1.36 ms`, **6.20×**)!
 - **Verdict:** **RETAIN ALL** as final **`SingularitySort v2.1`** (**24/24 Tier-1 Clean Sweep + 21/21 Tier-2 In-Place Clean Sweep**).
+
+
+---
+
+## Iteration 7 (v3.0 – v3.2): L1 Micro-LSD, Zero-Spill `Singularity-VQ`, & Persistent Parallel Pool
+
+### 7.1 Hypotheses Tested
+1. **L1-Resident $O(1)$-Scratch Micro-LSD Leaf Completion (`rem_k` $\in [9, 16]$, $256 \le n \le 4096$):** Replace 16 KB `memset` + 8,192-bin sparse scanning in `pext_single_pass_u16_64` with a 128B–1KB combined `uint16_t` histogram + 2 branchless L1 passes reusing fixed $O(1)$ 32 KB scratch.
+2. **Zero-Spill 4×-Unrolled Branchless `Singularity-VQ` Partitioner:** Offload 256B edge staging blocks to stack before the hot loop (freeing 8 YMM registers), shrink compress LUT 4× to 2 KB `uint8_t`, use hardware `popcnt`, add 2-way interleaved pairs + 3-vector 24-sample median pivot + duplicate peeling + 128-elem `i32` / 64-elem `i64` SIMD bitonic leaves + native AVX-512 `_mm512_mask_compressstoreu`.
+3. **Persistent Worker Pool (`PextWorkerPool`) + Fused Parallel Pass-1:** Eliminate repeated OS `std::thread` creation/join latency in `pext_radix_parallel_i64`.
+4. **A/B Test — 16 KB Software Write-Combining Buffer in Parallel Scatter:** Test whether per-thread 256×8B L1 write-combining improves 10M parallel scatter over direct 4×-unrolled scatter.
+
+### 7.2 Local Zen 3 A/B Results (AMD Ryzen 5 5500H, MSVC 19.51, 7 seeds)
+- `morton_3d_21bit (1M)`: `~10.5 ms` $\to$ **`6.91 ms`** (**-34%**, 9.18× vs `std::sort`); **4T:** **`4.46 ms`** (14.22× vs `std::sort`).
+- `morton_3d_24bit (1M)`: `~14.5 ms` $\to$ **`7.19 ms`** in strictly $O(1)$ space (**2.0× faster than out-of-place LSD!**).
+- `tpch_sql_18bit (1M)`: `9.94 ms` $\to$ **`7.44 ms`** (**-25%** after expanding Micro-LSD to `rem_k >= 9`).
+- `i32_random_dense (1M)`: `9.33 ms` $\to$ **`6.49 ms`** (**-30%**, 154.1 ME/s, 9.57× vs `std::sort`).
+- `i32_many_dups (1M)` / `i32_highly_skew (1M)`: `1.88 ms / 1.89 ms` $\to$ **`1.42 ms / 1.40 ms`** (**-25%**).
+- `dense_random_64 (1M)`: `19.20 ms` $\to$ **`14.02 ms`** (1T) / **`6.21 ms`** (4T).
+- **A/B Revert (Hypothesis 4):** 16 KB software write-combining regressed 10M parallel Morton from **`47.52 ms`** to `52.50 ms` (-10%) — **REVERTED** back to direct 4×-unrolled parallel scatter.
+- **Verdict:** **RETAIN Hypotheses 1–3** as **`PextRadix v3` & `SingularitySort v3`**; **REVERT Hypothesis 4**.
