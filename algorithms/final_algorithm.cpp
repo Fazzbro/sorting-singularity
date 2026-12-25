@@ -2196,32 +2196,38 @@ inline bool try_counting_span_sort_i32(int32_t* data, size_t n, int32_t sample_m
     const uint32_t mx_o = avx2::to_ordered_u32(sample_mx);
     const uint32_t raw_span = mx_o - mn_o;
     if (raw_span >= 2048u) return false;
-    // Ultra-fast 4.3 KB cache-set-padded L1D path for tiny domains (e.g. many_duplicates: 16 values!)
-    // +16 padding per bank eliminates 1024B power-of-2 L1D cache-set aliasing!
-    if (raw_span < 128u) {
-        const uint32_t pad8 = std::min<uint32_t>(32u, (255u - raw_span) >> 1);
-        const uint32_t min8 = (mn_o > pad8) ? (mn_o - pad8) : 0u;
-        if (min8 <= 0xFFFFFFFFu - 255u && (mx_o - min8) < 256u) {
-            alignas(64) uint32_t c[4][272] = {};
+    // Ultra-fast 2.5 KB 8-bank odd-stride L1D path for tiny domains (e.g. many_duplicates: 16 values!)
+    // 80 x 4B = 320B = 5 cache lines (odd stride -> ZERO L1D cache-set aliasing + ZERO store-forwarding stalls!)
+    if (raw_span < 48u) {
+        const uint32_t pad6 = std::min<uint32_t>(8u, (63u - raw_span) >> 1);
+        const uint32_t min6 = (mn_o > pad6) ? (mn_o - pad6) : 0u;
+        if (min6 <= 0xFFFFFFFFu - 63u && (mx_o - min6) < 64u) {
+            alignas(64) uint32_t c[8][80] = {};
             size_t i = 0;
-            for (; i + 4 <= n; i += 4) {
-                const uint32_t d0 = avx2::to_ordered_u32(data[i + 0]) - min8;
-                const uint32_t d1 = avx2::to_ordered_u32(data[i + 1]) - min8;
-                const uint32_t d2 = avx2::to_ordered_u32(data[i + 2]) - min8;
-                const uint32_t d3 = avx2::to_ordered_u32(data[i + 3]) - min8;
-                if ((d0 | d1 | d2 | d3) >= 256u) goto try_2048_span;
+            for (; i + 8 <= n; i += 8) {
+                const uint32_t d0 = avx2::to_ordered_u32(data[i + 0]) - min6;
+                const uint32_t d1 = avx2::to_ordered_u32(data[i + 1]) - min6;
+                const uint32_t d2 = avx2::to_ordered_u32(data[i + 2]) - min6;
+                const uint32_t d3 = avx2::to_ordered_u32(data[i + 3]) - min6;
+                const uint32_t d4 = avx2::to_ordered_u32(data[i + 4]) - min6;
+                const uint32_t d5 = avx2::to_ordered_u32(data[i + 5]) - min6;
+                const uint32_t d6 = avx2::to_ordered_u32(data[i + 6]) - min6;
+                const uint32_t d7 = avx2::to_ordered_u32(data[i + 7]) - min6;
+                if ((d0 | d1 | d2 | d3 | d4 | d5 | d6 | d7) >= 64u) goto try_2048_span;
                 ++c[0][d0]; ++c[1][d1]; ++c[2][d2]; ++c[3][d3];
+                ++c[4][d4]; ++c[5][d5]; ++c[6][d6]; ++c[7][d7];
             }
             for (; i < n; ++i) {
-                const uint32_t d = avx2::to_ordered_u32(data[i]) - min8;
-                if (d >= 256u) goto try_2048_span;
+                const uint32_t d = avx2::to_ordered_u32(data[i]) - min6;
+                if (d >= 64u) goto try_2048_span;
                 ++c[0][d];
             }
             size_t pos = 0;
-            for (uint32_t k = 0; k < 256u; ++k) {
-                size_t cnt = static_cast<size_t>(c[0][k]) + c[1][k] + c[2][k] + c[3][k];
+            for (uint32_t k = 0; k < 64u; ++k) {
+                size_t cnt = static_cast<size_t>(c[0][k]) + c[1][k] + c[2][k] + c[3][k]
+                           + static_cast<size_t>(c[4][k]) + c[5][k] + c[6][k] + c[7][k];
                 if (cnt == 0) continue;
-                const int32_t val = avx2::from_ordered_u32(min8 + k);
+                const int32_t val = avx2::from_ordered_u32(min6 + k);
 #if defined(__AVX512F__)
                 if (cnt >= 16) {
                     const __m512i v = _mm512_set1_epi32(val);
