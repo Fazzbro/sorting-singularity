@@ -294,6 +294,19 @@ static void test_singularity_vq_duplicates_and_skew() {
     auto c = skew; singularity_sort_cmp_i64(c.data(), c.size()); check(c == ref_s, "VQ i64 highly_skewed");
     auto d = skew; singularity::sort(d.data(), d.size());        check(d == ref_s, "hybrid i64 highly_skewed");
 
+    // 99.9% max mode + 0.1% smaller values (adversarial likely_min == max_val edge case!)
+    std::vector<int32_t> maxmode32(n, 777777);
+    std::vector<int64_t> maxmode64(n, 777777777777LL);
+    for (size_t i = 0; i < 100; ++i) {
+        size_t pos = rng() % n;
+        maxmode32[pos] = -static_cast<int32_t>(i + 1);
+        maxmode64[pos] = -static_cast<int64_t>(i + 1);
+    }
+    auto ref_m32 = maxmode32; std::sort(ref_m32.begin(), ref_m32.end());
+    auto ref_m64 = maxmode64; std::sort(ref_m64.begin(), ref_m64.end());
+    singularity_sort_cmp_i32(maxmode32.data(), maxmode32.size()); check(maxmode32 == ref_m32, "VQ i32 99.9% max mode");
+    singularity_sort_cmp_i64(maxmode64.data(), maxmode64.size()); check(maxmode64 == ref_m64, "VQ i64 99.9% max mode");
+
     std::printf("[PASS] Singularity-VQ Heavy Duplicates & Skewed Distributions\n");
 }
 
