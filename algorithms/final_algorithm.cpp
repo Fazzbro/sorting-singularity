@@ -27,6 +27,7 @@
 #if defined(__AVX2__) && !defined(SINGULARITY_PORTABLE_ONLY)
 #define SINGULARITY_HAS_AVX2 1
 #include "avx2_kernels.hpp"
+#include "avx512_kernels.hpp"
 #include "baselines.hpp"
 #include <immintrin.h>
 #ifdef _MSC_VER
@@ -608,10 +609,8 @@ inline size_t partition_i32_unrolled(int32_t* data, size_t n, int32_t pivot) noe
                                     : _mm256_xor_si256(_mm256_cmpgt_epi32(vb, v_piv), v_all1);
             const uint32_t ma = static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(ca)));
             const uint32_t mb = static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(cb)));
-            const __m256i ia = _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(kPermLut32U8.table[ma])));
-            const __m256i ib = _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(kPermLut32U8.table[mb])));
-            const __m256i pa = _mm256_permutevar8x32_epi32(va, ia);
-            const __m256i pb = _mm256_permutevar8x32_epi32(vb, ib);
+            const __m256i pa = _mm256_permutevar8x32_epi32(va, _mm256_load_si256(reinterpret_cast<const __m256i*>(avx2::kPermLut32.table[ma])));
+            const __m256i pb = _mm256_permutevar8x32_epi32(vb, _mm256_load_si256(reinterpret_cast<const __m256i*>(avx2::kPermLut32.table[mb])));
             const int ka = static_cast<int>(popcnt32(ma));
             const int kb = static_cast<int>(popcnt32(mb));
             _mm256_storeu_si256(reinterpret_cast<__m256i*>(w_lo), pa);
@@ -1196,7 +1195,177 @@ inline void defeat_patterns(T* a, size_t n, size_t split) noexcept {
     defeat_patterns_sides(a, split, split, n - split);
 }
 
+#if defined(__AVX512F__)
+void cmp_i32_loop_zmm(int32_t* a, size_t n, int bad_allowed, bool leftmost, int32_t known_min) noexcept {
+    while (true) {
+        if (n <= 256) {
+            avx512::sort_small_256_i32_zmm(a, n);
+            return;
+        }
+        const auto pi = avx512::select_pivot_zmm_i32(a, n);
+        const int32_t pivot = pi.pivot;
+        if (!leftmost && (!(a[-1] < pivot) || pivot == known_min)) {
+            const auto pr = avx512::partition_i32_zmm<false>(a, n, pivot);
+            const size_t eq_end = pr.split;
+            const size_t rem_n  = n - eq_end;
+            if (rem_n <= 1 || pr.min_r == pr.max_r) return;
+            if (eq_end < (n >> 3)) {
+                if (--bad_allowed == 0) {
+                    std::make_heap(a + eq_end, a + n);
+                    std::sort_heap(a + eq_end, a + n);
+                    return;
+                }
+                defeat_patterns_sides(a, 0, eq_end, rem_n);
+            }
+            a += eq_end; n = rem_n; leftmost = false; known_min = pr.min_r;
+            continue;
+        }
+        const auto pr = avx512::partition_i32_zmm<true>(a, n, pivot);
+        size_t l_size = pr.split;
+        size_t r_start = pr.split;
+        size_t r_size = n - pr.split;
+        bool left_done  = (l_size <= 1 || pr.min_l == pr.max_l);
+        bool right_done = (r_size <= 1 || pr.min_r == pr.max_r);
+
+        if (l_size == 0) {
+            if (right_done) return;
+            const auto pr2 = avx512::partition_i32_zmm<false>(a, n, pivot);
+            const size_t eq_end = pr2.split;
+            const size_t rem_n  = n - eq_end;
+            if (rem_n <= 1 || pr2.min_r == pr2.max_r) return;
+            if (eq_end < (n >> 3)) {
+                if (--bad_allowed == 0) {
+                    std::make_heap(a + eq_end, a + n);
+                    std::sort_heap(a + eq_end, a + n);
+                    return;
+                }
+                defeat_patterns_sides(a, 0, eq_end, rem_n);
+            }
+            a += eq_end; n = rem_n; leftmost = false; known_min = pr2.min_r;
+            continue;
+        }
+        if (left_done && right_done) return;
+
+        int32_t r_min = pr.min_r;
+        if (!right_done && pi.heavy_dup && pr.min_r == pivot && r_size > 256) {
+            const auto pe = avx512::partition_i32_zmm<false>(a + r_start, r_size, pivot);
+            r_start += pe.split;
+            r_size  -= pe.split;
+            r_min    = pe.min_r;
+            if (r_size <= 1 || pe.min_r == pe.max_r) right_done = true;
+        }
+        if (left_done && right_done) return;
+        if (left_done)  { a += r_start; n = r_size; leftmost = false; known_min = r_min; continue; }
+        if (right_done) { n = l_size; continue; }
+
+        if ((l_size < (n >> 3)) || (r_size < (n >> 3) && r_start == pr.split)) {
+            if (--bad_allowed == 0) {
+                std::make_heap(a, a + l_size);
+                std::sort_heap(a, a + l_size);
+                std::make_heap(a + r_start, a + r_start + r_size);
+                std::sort_heap(a + r_start, a + r_start + r_size);
+                return;
+            }
+            defeat_patterns_sides(a, l_size, r_start, r_size);
+        }
+        if (l_size < r_size) {
+            cmp_i32_loop_zmm(a, l_size, bad_allowed, leftmost, known_min);
+            a += r_start; n = r_size; leftmost = false; known_min = r_min;
+        } else {
+            cmp_i32_loop_zmm(a + r_start, r_size, bad_allowed, false, r_min);
+            n = l_size;
+        }
+    }
+}
+
+void cmp_i64_loop_zmm(int64_t* a, size_t n, int bad_allowed, bool leftmost, int64_t known_min) noexcept {
+    while (true) {
+        if (n <= 128) {
+            avx512::sort_small_128_i64_zmm(a, n);
+            return;
+        }
+        const auto pi = avx512::select_pivot_zmm_i64(a, n);
+        const int64_t pivot = pi.pivot;
+        if (!leftmost && (!(a[-1] < pivot) || pivot == known_min)) {
+            const auto pr = avx512::partition_i64_zmm<false>(a, n, pivot);
+            const size_t eq_end = pr.split;
+            const size_t rem_n  = n - eq_end;
+            if (rem_n <= 1 || pr.min_r == pr.max_r) return;
+            if (eq_end < (n >> 3)) {
+                if (--bad_allowed == 0) {
+                    std::make_heap(a + eq_end, a + n);
+                    std::sort_heap(a + eq_end, a + n);
+                    return;
+                }
+                defeat_patterns_sides(a, 0, eq_end, rem_n);
+            }
+            a += eq_end; n = rem_n; leftmost = false; known_min = pr.min_r;
+            continue;
+        }
+        const auto pr = avx512::partition_i64_zmm<true>(a, n, pivot);
+        size_t l_size = pr.split;
+        size_t r_start = pr.split;
+        size_t r_size = n - pr.split;
+        bool left_done  = (l_size <= 1 || pr.min_l == pr.max_l);
+        bool right_done = (r_size <= 1 || pr.min_r == pr.max_r);
+
+        if (l_size == 0) {
+            if (right_done) return;
+            const auto pr2 = avx512::partition_i64_zmm<false>(a, n, pivot);
+            const size_t eq_end = pr2.split;
+            const size_t rem_n  = n - eq_end;
+            if (rem_n <= 1 || pr2.min_r == pr2.max_r) return;
+            if (eq_end < (n >> 3)) {
+                if (--bad_allowed == 0) {
+                    std::make_heap(a + eq_end, a + n);
+                    std::sort_heap(a + eq_end, a + n);
+                    return;
+                }
+                defeat_patterns_sides(a, 0, eq_end, rem_n);
+            }
+            a += eq_end; n = rem_n; leftmost = false; known_min = pr2.min_r;
+            continue;
+        }
+        if (left_done && right_done) return;
+
+        int64_t r_min = pr.min_r;
+        if (!right_done && pi.heavy_dup && pr.min_r == pivot && r_size > 128) {
+            const auto pe = avx512::partition_i64_zmm<false>(a + r_start, r_size, pivot);
+            r_start += pe.split;
+            r_size  -= pe.split;
+            r_min    = pe.min_r;
+            if (r_size <= 1 || pe.min_r == pe.max_r) right_done = true;
+        }
+        if (left_done && right_done) return;
+        if (left_done)  { a += r_start; n = r_size; leftmost = false; known_min = r_min; continue; }
+        if (right_done) { n = l_size; continue; }
+
+        if ((l_size < (n >> 3)) || (r_size < (n >> 3) && r_start == pr.split)) {
+            if (--bad_allowed == 0) {
+                std::make_heap(a, a + l_size);
+                std::sort_heap(a, a + l_size);
+                std::make_heap(a + r_start, a + r_start + r_size);
+                std::sort_heap(a + r_start, a + r_start + r_size);
+                return;
+            }
+            defeat_patterns_sides(a, l_size, r_start, r_size);
+        }
+        if (l_size < r_size) {
+            cmp_i64_loop_zmm(a, l_size, bad_allowed, leftmost, known_min);
+            a += r_start; n = r_size; leftmost = false; known_min = r_min;
+        } else {
+            cmp_i64_loop_zmm(a + r_start, r_size, bad_allowed, false, r_min);
+            n = l_size;
+        }
+    }
+}
+#endif
+
 void cmp_i32_loop(int32_t* a, size_t n, int bad_allowed, bool leftmost) noexcept {
+#if defined(__AVX512F__)
+    cmp_i32_loop_zmm(a, n, bad_allowed, leftmost, INT32_MIN);
+    return;
+#endif
     while (true) {
         if (n <= 128) {
             sort_small_64_i32(a, n);
@@ -1260,6 +1429,10 @@ void cmp_i32_loop(int32_t* a, size_t n, int bad_allowed, bool leftmost) noexcept
 }
 
 void cmp_i64_loop(int64_t* a, size_t n, int bad_allowed, bool leftmost) noexcept {
+#if defined(__AVX512F__)
+    cmp_i64_loop_zmm(a, n, bad_allowed, leftmost, INT64_MIN);
+    return;
+#endif
     while (true) {
         if (n <= 64) {
             sort_small_64_i64(a, n);
@@ -1326,6 +1499,10 @@ void cmp_i64_loop(int64_t* a, size_t n, int bad_allowed, bool leftmost) noexcept
 // Vectorized AVX2 Float/Double <-> Signed-Orderable Involution
 // -----------------------------------------------------------------------------
 inline void float_to_sortable_i32_avx2(float* data, size_t n) noexcept {
+#if defined(__AVX512F__)
+    avx512::float_to_sortable_i32_zmm(data, n);
+    return;
+#endif
     const __m256i v_mag = _mm256_set1_epi32(0x7FFFFFFF);
     size_t i = 0;
     for (; i + 8 <= n; i += 8) {
@@ -1342,6 +1519,10 @@ inline void float_to_sortable_i32_avx2(float* data, size_t n) noexcept {
 }
 
 inline void double_to_sortable_i64(double* data, size_t n) noexcept {
+#if defined(__AVX512F__)
+    avx512::double_to_sortable_i64_zmm(data, n);
+    return;
+#endif
     for (size_t i = 0; i < n; ++i) {
         int64_t v;
         std::memcpy(&v, data + i, sizeof(v));
@@ -1734,14 +1915,22 @@ inline uint64_t splitmix64(uint64_t& x) noexcept {
 
 void singularity_sort_cmp_i32(int32_t* data, size_t n) {
     if (n <= 1) return;
+#if defined(__AVX512F__)
+    if (n <= 256) { avx512::sort_small_256_i32_zmm(data, n); return; }
+#else
     if (n <= 128) { final_detail::sort_small_64_i32(data, n); return; }
+#endif
     if (final_detail::try_adaptive_order_sort(data, n)) return;
     final_detail::cmp_i32_loop(data, n, final_detail::log2_floor(n) + 1, true);
 }
 
 void singularity_sort_cmp_i64(int64_t* data, size_t n) {
     if (n <= 1) return;
+#if defined(__AVX512F__)
+    if (n <= 128) { avx512::sort_small_128_i64_zmm(data, n); return; }
+#else
     if (n <= 64) { final_detail::sort_small_64_i64(data, n); return; }
+#endif
     if (final_detail::try_adaptive_order_sort(data, n)) return;
     final_detail::cmp_i64_loop(data, n, final_detail::log2_floor(n) + 1, true);
 }

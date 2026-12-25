@@ -8,6 +8,7 @@ on:
       - 'include/singularity/**'
       - 'algorithms/pext_radix.*'
       - 'algorithms/final_algorithm.*'
+      - 'algorithms/avx512_kernels.hpp'
       - 'benchmarks/sota_head_to_head.cpp'
 
 permissions:

@@ -264,6 +264,21 @@ static void test_parallel_pext() {
 
 static void test_singularity_vq_duplicates_and_skew() {
     std::mt19937_64 rng(0xD00D12345678ULL);
+
+    // Exhaustive small-network boundary verification (covers 16/32/64/128/256 ZMM & YMM leaves!)
+    for (size_t n = 0; n <= 265; ++n) {
+        std::vector<int32_t> v32(n);
+        std::vector<int64_t> v64(n);
+        for (size_t i = 0; i < n; ++i) {
+            v32[i] = static_cast<int32_t>(rng());
+            v64[i] = static_cast<int64_t>(rng());
+        }
+        auto r32 = v32; std::sort(r32.begin(), r32.end());
+        auto r64 = v64; std::sort(r64.begin(), r64.end());
+        singularity_sort_cmp_i32(v32.data(), v32.size()); check(v32 == r32, "VQ i32 small network boundary");
+        singularity_sort_cmp_i64(v64.data(), v64.size()); check(v64 == r64, "VQ i64 small network boundary");
+    }
+
     const size_t n = 100000;
     // Heavy duplicates (16 distinct values)
     std::vector<int32_t> dups(n);
