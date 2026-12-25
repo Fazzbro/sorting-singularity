@@ -1911,7 +1911,7 @@ void cmp_i32_loop_impl(int32_t* a, size_t n, int bad_allowed, bool leftmost, int
 
 void cmp_i32_loop(int32_t* a, size_t n, int bad_allowed, bool leftmost) noexcept {
 #if defined(__AVX512F__)
-    alignas(64) int32_t hi_storage[2048 + 16];
+    alignas(64) int32_t hi_storage[384 + 16];
     cmp_i32_loop_zmm(a, n, bad_allowed, leftmost, hi_storage);
 #else
     alignas(64) int32_t hi_storage[4096 + 16];
@@ -2053,7 +2053,7 @@ void cmp_i64_loop_impl(int64_t* a, size_t n, int bad_allowed, bool leftmost, int
 
 void cmp_i64_loop(int64_t* a, size_t n, int bad_allowed, bool leftmost) noexcept {
 #if defined(__AVX512F__)
-    alignas(64) int64_t hi_storage[1024 + 8];
+    alignas(64) int64_t hi_storage[192 + 8];
     cmp_i64_loop_zmm(a, n, bad_allowed, leftmost, hi_storage);
 #else
     alignas(64) int64_t hi_storage[2048 + 8];
@@ -2196,49 +2196,43 @@ inline bool try_counting_span_sort_i32(int32_t* data, size_t n, int32_t sample_m
     const uint32_t mx_o = avx2::to_ordered_u32(sample_mx);
     const uint32_t raw_span = mx_o - mn_o;
     if (raw_span >= 2048u) return false;
-    // Ultra-fast 4 KB L1D path for tiny domains (e.g. many_duplicates: 16 values!)
+    // Ultra-fast 4.3 KB cache-set-padded L1D path for tiny domains (e.g. many_duplicates: 16 values!)
+    // +16 padding per bank eliminates 1024B power-of-2 L1D cache-set aliasing!
     if (raw_span < 128u) {
         const uint32_t pad8 = std::min<uint32_t>(32u, (255u - raw_span) >> 1);
         const uint32_t min8 = (mn_o > pad8) ? (mn_o - pad8) : 0u;
         if (min8 <= 0xFFFFFFFFu - 255u && (mx_o - min8) < 256u) {
-            uint32_t c0[256] = {}, c1[256] = {}, c2[256] = {}, c3[256] = {};
-            uint32_t c4[256] = {}, c5[256] = {}, c6[256] = {}, c7[256] = {};
+            alignas(64) uint32_t c[4][272] = {};
             size_t i = 0;
-            for (; i + 8 <= n; i += 8) {
+            for (; i + 4 <= n; i += 4) {
                 const uint32_t d0 = avx2::to_ordered_u32(data[i + 0]) - min8;
                 const uint32_t d1 = avx2::to_ordered_u32(data[i + 1]) - min8;
                 const uint32_t d2 = avx2::to_ordered_u32(data[i + 2]) - min8;
                 const uint32_t d3 = avx2::to_ordered_u32(data[i + 3]) - min8;
-                const uint32_t d4 = avx2::to_ordered_u32(data[i + 4]) - min8;
-                const uint32_t d5 = avx2::to_ordered_u32(data[i + 5]) - min8;
-                const uint32_t d6 = avx2::to_ordered_u32(data[i + 6]) - min8;
-                const uint32_t d7 = avx2::to_ordered_u32(data[i + 7]) - min8;
-                if ((d0 | d1 | d2 | d3 | d4 | d5 | d6 | d7) >= 256u) goto try_2048_span;
-                ++c0[d0]; ++c1[d1]; ++c2[d2]; ++c3[d3];
-                ++c4[d4]; ++c5[d5]; ++c6[d6]; ++c7[d7];
+                if ((d0 | d1 | d2 | d3) >= 256u) goto try_2048_span;
+                ++c[0][d0]; ++c[1][d1]; ++c[2][d2]; ++c[3][d3];
             }
             for (; i < n; ++i) {
                 const uint32_t d = avx2::to_ordered_u32(data[i]) - min8;
                 if (d >= 256u) goto try_2048_span;
-                ++c0[d];
+                ++c[0][d];
             }
             size_t pos = 0;
             for (uint32_t k = 0; k < 256u; ++k) {
-                size_t c = static_cast<size_t>(c0[k]) + c1[k] + c2[k] + c3[k]
-                         + static_cast<size_t>(c4[k]) + c5[k] + c6[k] + c7[k];
-                if (c == 0) continue;
+                size_t cnt = static_cast<size_t>(c[0][k]) + c[1][k] + c[2][k] + c[3][k];
+                if (cnt == 0) continue;
                 const int32_t val = avx2::from_ordered_u32(min8 + k);
 #if defined(__AVX512F__)
-                if (c >= 16) {
+                if (cnt >= 16) {
                     const __m512i v = _mm512_set1_epi32(val);
-                    while (c >= 16) { _mm512_storeu_si512(reinterpret_cast<void*>(data + pos), v); pos += 16; c -= 16; }
+                    while (cnt >= 16) { _mm512_storeu_si512(reinterpret_cast<void*>(data + pos), v); pos += 16; cnt -= 16; }
                 }
 #endif
-                if (c >= 8) {
+                if (cnt >= 8) {
                     const __m256i v = _mm256_set1_epi32(val);
-                    while (c >= 8) { _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + pos), v); pos += 8; c -= 8; }
+                    while (cnt >= 8) { _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + pos), v); pos += 8; cnt -= 8; }
                 }
-                while (c-- > 0) data[pos++] = val;
+                while (cnt-- > 0) data[pos++] = val;
             }
             return true;
         }
@@ -3262,7 +3256,7 @@ void singularity_sort_cmp_f32(float* data, size_t n) {
     if (!avx512::float_has_nan_or_negzero_zmm(data, n)) {
         if (n <= 256) { avx512::sort_small_256_f32_zmm(data, n); return; }
         if (final_detail::try_adaptive_order_sort(data, n)) return;
-        alignas(64) float hi_storage[2048 + 16];
+        alignas(64) float hi_storage[384 + 16];
         final_detail::cmp_f32_loop_zmm(data, n, final_detail::log2_floor(n) + 1, true, hi_storage);
         return;
     }
@@ -3680,10 +3674,13 @@ void singularity_sort_hybrid_i64(int64_t* data, size_t n) {
     diff_est |= (avx2::to_ordered_u64(data[n - 1]) ^ u0);
     if (final_detail::popcnt64(diff_est) <= 24u) {
         pext_radix_inplace_i64(data, n);
-    } else if (n >= 131072) {
-        singularity_sort_key_i64(data, n);
     } else {
+#if defined(__AVX512F__)
         singularity_sort_cmp_i64(data, n);
+#else
+        if (n >= 131072) singularity_sort_key_i64(data, n);
+        else singularity_sort_cmp_i64(data, n);
+#endif
     }
 }
 

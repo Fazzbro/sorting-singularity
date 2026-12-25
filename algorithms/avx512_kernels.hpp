@@ -60,22 +60,22 @@ inline void cmp_exch_i32(__m512i& a, __m512i& b) noexcept {
 
 inline __m512i ce_swap1_i32(__m512i v, __mmask16 hi_mask) noexcept {
     __m512i p = _mm512_shuffle_epi32(v, _MM_PERM_CDAB);
-    return _mm512_mask_mov_epi32(_mm512_min_epi32(v, p), hi_mask, _mm512_max_epi32(v, p));
+    return _mm512_mask_max_epi32(_mm512_min_epi32(v, p), hi_mask, v, p);
 }
 
 inline __m512i ce_swap2_i32(__m512i v, __mmask16 hi_mask) noexcept {
     __m512i p = _mm512_shuffle_epi32(v, _MM_PERM_BADC);
-    return _mm512_mask_mov_epi32(_mm512_min_epi32(v, p), hi_mask, _mm512_max_epi32(v, p));
+    return _mm512_mask_max_epi32(_mm512_min_epi32(v, p), hi_mask, v, p);
 }
 
 inline __m512i ce_swap4_i32(__m512i v, __mmask16 hi_mask) noexcept {
     __m512i p = _mm512_shuffle_i32x4(v, v, 0xB1);
-    return _mm512_mask_mov_epi32(_mm512_min_epi32(v, p), hi_mask, _mm512_max_epi32(v, p));
+    return _mm512_mask_max_epi32(_mm512_min_epi32(v, p), hi_mask, v, p);
 }
 
 inline __m512i ce_swap8_i32(__m512i v, __mmask16 hi_mask) noexcept {
     __m512i p = _mm512_shuffle_i32x4(v, v, 0x4E);
-    return _mm512_mask_mov_epi32(_mm512_min_epi32(v, p), hi_mask, _mm512_max_epi32(v, p));
+    return _mm512_mask_max_epi32(_mm512_min_epi32(v, p), hi_mask, v, p);
 }
 
 inline __m512i reverse16_i32(__m512i v) noexcept {
@@ -373,17 +373,17 @@ inline void cmp_exch_i64(__m512i& a, __m512i& b) noexcept {
 
 inline __m512i ce_swap1_i64(__m512i v, __mmask8 hi_mask) noexcept {
     __m512i p = _mm512_shuffle_epi32(v, _MM_PERM_BADC);
-    return _mm512_mask_mov_epi64(_mm512_min_epi64(v, p), hi_mask, _mm512_max_epi64(v, p));
+    return _mm512_mask_max_epi64(_mm512_min_epi64(v, p), hi_mask, v, p);
 }
 
 inline __m512i ce_swap2_i64(__m512i v, __mmask8 hi_mask) noexcept {
     __m512i p = _mm512_permutex_epi64(v, 0x4E);
-    return _mm512_mask_mov_epi64(_mm512_min_epi64(v, p), hi_mask, _mm512_max_epi64(v, p));
+    return _mm512_mask_max_epi64(_mm512_min_epi64(v, p), hi_mask, v, p);
 }
 
 inline __m512i ce_swap4_i64(__m512i v, __mmask8 hi_mask) noexcept {
     __m512i p = _mm512_shuffle_i64x2(v, v, 0x4E);
-    return _mm512_mask_mov_epi64(_mm512_min_epi64(v, p), hi_mask, _mm512_max_epi64(v, p));
+    return _mm512_mask_max_epi64(_mm512_min_epi64(v, p), hi_mask, v, p);
 }
 
 inline __m512i reverse8_i64(__m512i v) noexcept {
@@ -1048,7 +1048,7 @@ inline ZmmPartResult<int32_t> partition_i32_zmm_core(int32_t* data, size_t n, in
 template <bool StrictLess = true, bool TrackMinMax = false>
 inline ZmmPartResult<int32_t> partition_i32_zmm(int32_t* data, size_t n, int32_t pivot,
                                                 int32_t* hi_buf = nullptr) noexcept {
-    if (hi_buf != nullptr && n <= 2048) {
+    if (hi_buf != nullptr && n <= 384) {
         return partition_i32_zmm_l1<StrictLess, TrackMinMax>(data, n, pivot, hi_buf);
     }
     if (singularity::cpu_features().is_intel) {
@@ -1233,7 +1233,7 @@ inline ZmmPartResult<int64_t> partition_i64_zmm_core(int64_t* data, size_t n, in
 template <bool StrictLess = true, bool TrackMinMax = false>
 inline ZmmPartResult<int64_t> partition_i64_zmm(int64_t* data, size_t n, int64_t pivot,
                                                 int64_t* hi_buf = nullptr) noexcept {
-    if (hi_buf != nullptr && n <= 1024) {
+    if (hi_buf != nullptr && n <= 192) {
         return partition_i64_zmm_l1<StrictLess, TrackMinMax>(data, n, pivot, hi_buf);
     }
     if (singularity::cpu_features().is_intel) {
@@ -1439,19 +1439,19 @@ inline void cmp_exch_f32(__m512& a, __m512& b) noexcept {
 }
 inline __m512 ce_swap1_f32(__m512 v, __mmask16 hi_mask) noexcept {
     __m512 p = _mm512_permute_ps(v, _MM_PERM_CDAB);
-    return _mm512_mask_mov_ps(_mm512_min_ps(v, p), hi_mask, _mm512_max_ps(v, p));
+    return _mm512_mask_max_ps(_mm512_min_ps(v, p), hi_mask, v, p);
 }
 inline __m512 ce_swap2_f32(__m512 v, __mmask16 hi_mask) noexcept {
     __m512 p = _mm512_permute_ps(v, _MM_PERM_BADC);
-    return _mm512_mask_mov_ps(_mm512_min_ps(v, p), hi_mask, _mm512_max_ps(v, p));
+    return _mm512_mask_max_ps(_mm512_min_ps(v, p), hi_mask, v, p);
 }
 inline __m512 ce_swap4_f32(__m512 v, __mmask16 hi_mask) noexcept {
     __m512 p = _mm512_shuffle_f32x4(v, v, 0xB1);
-    return _mm512_mask_mov_ps(_mm512_min_ps(v, p), hi_mask, _mm512_max_ps(v, p));
+    return _mm512_mask_max_ps(_mm512_min_ps(v, p), hi_mask, v, p);
 }
 inline __m512 ce_swap8_f32(__m512 v, __mmask16 hi_mask) noexcept {
     __m512 p = _mm512_shuffle_f32x4(v, v, 0x4E);
-    return _mm512_mask_mov_ps(_mm512_min_ps(v, p), hi_mask, _mm512_max_ps(v, p));
+    return _mm512_mask_max_ps(_mm512_min_ps(v, p), hi_mask, v, p);
 }
 inline __m512 reverse16_f32(__m512 v) noexcept {
     const __m512i idx = _mm512_set_epi32(0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15);
@@ -1855,7 +1855,7 @@ inline ZmmPartResult<float> partition_f32_zmm_core(float* data, size_t n, float 
 }
 template <bool StrictLess = true, bool TrackMinMax = false>
 inline ZmmPartResult<float> partition_f32_zmm(float* data, size_t n, float pivot, float* hi_buf = nullptr) noexcept {
-    if (hi_buf != nullptr && n <= 2048) return partition_f32_zmm_l1<StrictLess, TrackMinMax>(data, n, pivot, hi_buf);
+    if (hi_buf != nullptr && n <= 384) return partition_f32_zmm_l1<StrictLess, TrackMinMax>(data, n, pivot, hi_buf);
     if (singularity::cpu_features().is_intel) return partition_f32_zmm_core<StrictLess, TrackMinMax, true>(data, n, pivot);
     return partition_f32_zmm_core<StrictLess, TrackMinMax, false>(data, n, pivot);
 }
