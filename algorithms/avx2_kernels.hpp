@@ -35,7 +35,6 @@ struct PermLut32 {
     constexpr PermLut32() : table{}, popcnt{} {
         for (int m = 0; m < 256; ++m) {
             int left = 0;
-            int right = 0;
             for (int i = 0; i < 8; ++i) {
                 if ((m >> i) & 1) ++left;
             }

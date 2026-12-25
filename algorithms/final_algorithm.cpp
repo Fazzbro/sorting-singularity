@@ -496,24 +496,45 @@ template <bool StrictLess = true>
 inline size_t partition_i32_unrolled(int32_t* data, size_t n, int32_t pivot) noexcept {
 #if defined(__AVX512F__)
     if (n >= 160) {
-        const __m512i v_piv = _mm512_set1_epi32(pivot);
-        __m512i vl0 = _mm512_loadu_si512(reinterpret_cast<const void*>(data));
-        __m512i vl1 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + 16));
-        __m512i vr0 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + n - 32));
-        __m512i vr1 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + n - 16));
+        // Save edge blocks on stack ONCE -> 0 ZMM spills!
+        alignas(64) int32_t edge[64];
+        std::memcpy(edge,      data,          32 * sizeof(int32_t));
+        std::memcpy(edge + 32, data + n - 32, 32 * sizeof(int32_t));
 
+        const __m512i v_piv = _mm512_set1_epi32(pivot);
         int32_t* r_lo = data + 32;
         int32_t* r_hi = data + n - 32;
         int32_t* w_lo = data;
         int32_t* w_hi = data + n;
 
-        auto part16 = [&](__m512i v) noexcept {
+        // CRITICAL AMD Zen 4/5 + Intel optimization:
+        // NEVER use memory-operand _mm512_mask_compressstoreu_* (50-cycle microcode on Zen 4!).
+        // Instead use 2-cycle register _mm512_maskz_compress_* + 1-cycle native _mm512_storeu / _mm512_mask_storeu!
+        auto part16_fast = [&](__m512i v) noexcept {
             const __mmask16 m = StrictLess ? _mm512_cmplt_epi32_mask(v, v_piv)
                                            : _mm512_cmple_epi32_mask(v, v_piv);
             const int k = static_cast<int>(popcnt32(static_cast<uint32_t>(m)));
             const int rk = 16 - k;
-            _mm512_mask_compressstoreu_epi32(w_lo, m, v);
-            _mm512_mask_compressstoreu_epi32(w_hi - rk, static_cast<__mmask16>(~m), v);
+            const __m512i v_lo = _mm512_maskz_compress_epi32(m, v);
+            const __m512i v_hi = _mm512_maskz_compress_epi32(static_cast<__mmask16>(~m), v);
+            _mm512_storeu_si512(reinterpret_cast<void*>(w_lo), v_lo);
+            const __mmask16 rmask = static_cast<__mmask16>((1u << rk) - 1u);
+            _mm512_mask_storeu_epi32(w_hi - rk, rmask, v_hi);
+            w_lo += k;
+            w_hi -= rk;
+        };
+
+        auto part16_exact = [&](__m512i v) noexcept {
+            const __mmask16 m = StrictLess ? _mm512_cmplt_epi32_mask(v, v_piv)
+                                           : _mm512_cmple_epi32_mask(v, v_piv);
+            const int k = static_cast<int>(popcnt32(static_cast<uint32_t>(m)));
+            const int rk = 16 - k;
+            const __m512i v_lo = _mm512_maskz_compress_epi32(m, v);
+            const __m512i v_hi = _mm512_maskz_compress_epi32(static_cast<__mmask16>(~m), v);
+            const __mmask16 lmask = static_cast<__mmask16>((1u << k) - 1u);
+            const __mmask16 rmask = static_cast<__mmask16>((1u << rk) - 1u);
+            _mm512_mask_storeu_epi32(w_lo, lmask, v_lo);
+            _mm512_mask_storeu_epi32(w_hi - rk, rmask, v_hi);
             w_lo += k;
             w_hi -= rk;
         };
@@ -526,15 +547,17 @@ inline size_t partition_i32_unrolled(int32_t* data, size_t n, int32_t pivot) noe
 
             __m512i v0 = _mm512_loadu_si512(reinterpret_cast<const void*>(src));
             __m512i v1 = _mm512_loadu_si512(reinterpret_cast<const void*>(src + 16));
-            part16(v0);
-            part16(v1);
+            part16_fast(v0);
+            part16_fast(v1);
         }
 
         int32_t tail[32];
         const ptrdiff_t rem = r_hi - r_lo;
         for (ptrdiff_t i = 0; i < rem; ++i) tail[i] = r_lo[i];
 
-        part16(vl0); part16(vl1); part16(vr0); part16(vr1);
+        for (int e = 0; e < 64; e += 16) {
+            part16_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + e)));
+        }
         for (ptrdiff_t i = 0; i < rem; ++i) {
             bool go_left = StrictLess ? (tail[i] < pivot) : (tail[i] <= pivot);
             if (go_left) *w_lo++ = tail[i];
@@ -639,24 +662,41 @@ template <bool StrictLess = true>
 inline size_t partition_i64_unrolled(int64_t* data, size_t n, int64_t pivot) noexcept {
 #if defined(__AVX512F__)
     if (n >= 80) {
-        const __m512i v_piv = _mm512_set1_epi64(pivot);
-        __m512i vl0 = _mm512_loadu_si512(reinterpret_cast<const void*>(data));
-        __m512i vl1 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + 8));
-        __m512i vr0 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + n - 16));
-        __m512i vr1 = _mm512_loadu_si512(reinterpret_cast<const void*>(data + n - 8));
+        alignas(64) int64_t edge[32];
+        std::memcpy(edge,      data,          16 * sizeof(int64_t));
+        std::memcpy(edge + 16, data + n - 16, 16 * sizeof(int64_t));
 
+        const __m512i v_piv = _mm512_set1_epi64(pivot);
         int64_t* r_lo = data + 16;
         int64_t* r_hi = data + n - 16;
         int64_t* w_lo = data;
         int64_t* w_hi = data + n;
 
-        auto part8 = [&](__m512i v) noexcept {
+        auto part8_fast = [&](__m512i v) noexcept {
             const __mmask8 m = StrictLess ? _mm512_cmplt_epi64_mask(v, v_piv)
                                           : _mm512_cmple_epi64_mask(v, v_piv);
             const int k = static_cast<int>(popcnt32(static_cast<uint32_t>(m)));
             const int rk = 8 - k;
-            _mm512_mask_compressstoreu_epi64(w_lo, m, v);
-            _mm512_mask_compressstoreu_epi64(w_hi - rk, static_cast<__mmask8>(~m), v);
+            const __m512i v_lo = _mm512_maskz_compress_epi64(m, v);
+            const __m512i v_hi = _mm512_maskz_compress_epi64(static_cast<__mmask8>(~m), v);
+            _mm512_storeu_si512(reinterpret_cast<void*>(w_lo), v_lo);
+            const __mmask8 rmask = static_cast<__mmask8>((1u << rk) - 1u);
+            _mm512_mask_storeu_epi64(w_hi - rk, rmask, v_hi);
+            w_lo += k;
+            w_hi -= rk;
+        };
+
+        auto part8_exact = [&](__m512i v) noexcept {
+            const __mmask8 m = StrictLess ? _mm512_cmplt_epi64_mask(v, v_piv)
+                                          : _mm512_cmple_epi64_mask(v, v_piv);
+            const int k = static_cast<int>(popcnt32(static_cast<uint32_t>(m)));
+            const int rk = 8 - k;
+            const __m512i v_lo = _mm512_maskz_compress_epi64(m, v);
+            const __m512i v_hi = _mm512_maskz_compress_epi64(static_cast<__mmask8>(~m), v);
+            const __mmask8 lmask = static_cast<__mmask8>((1u << k) - 1u);
+            const __mmask8 rmask = static_cast<__mmask8>((1u << rk) - 1u);
+            _mm512_mask_storeu_epi64(w_lo, lmask, v_lo);
+            _mm512_mask_storeu_epi64(w_hi - rk, rmask, v_hi);
             w_lo += k;
             w_hi -= rk;
         };
@@ -669,15 +709,17 @@ inline size_t partition_i64_unrolled(int64_t* data, size_t n, int64_t pivot) noe
 
             __m512i v0 = _mm512_loadu_si512(reinterpret_cast<const void*>(src));
             __m512i v1 = _mm512_loadu_si512(reinterpret_cast<const void*>(src + 8));
-            part8(v0);
-            part8(v1);
+            part8_fast(v0);
+            part8_fast(v1);
         }
 
         int64_t tail[16];
         const ptrdiff_t rem = r_hi - r_lo;
         for (ptrdiff_t i = 0; i < rem; ++i) tail[i] = r_lo[i];
 
-        part8(vl0); part8(vl1); part8(vr0); part8(vr1);
+        for (int e = 0; e < 32; e += 8) {
+            part8_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + e)));
+        }
         for (ptrdiff_t i = 0; i < rem; ++i) {
             bool go_left = StrictLess ? (tail[i] < pivot) : (tail[i] <= pivot);
             if (go_left) *w_lo++ = tail[i];

@@ -806,9 +806,6 @@ void pext_msd_inplace_64(T* data, size_t n, const uint64_t* masks, const uint64_
             while (true) {
                 int tb = static_cast<int>(_pext_u64(to_ord64(first_lane(r)), mask));
                 size_t dst_slot = next_blk[tb]++;
-                if (dst_slot + 1 < end_blk[tb]) {
-                    _mm_prefetch(reinterpret_cast<const char*>(data + (dst_slot + 1) * kBlk64), _MM_HINT_T0);
-                }
                 if (dst_slot >= total_aligned) {
                     _mm512_storeu_si512(reinterpret_cast<void*>(data + dst_slot * kBlk64), r);
                     break;
@@ -835,9 +832,6 @@ void pext_msd_inplace_64(T* data, size_t n, const uint64_t* masks, const uint64_
             } else {
                 do {
                     const size_t dst_slot = next_blk[tb]++;
-                    if (dst_slot + 1 < end_blk[tb]) {
-                        _mm_prefetch(reinterpret_cast<const char*>(data + (dst_slot + 1) * kBlk64), _MM_HINT_T0);
-                    }
                     swap_blk(data + dst_slot * kBlk64, r);
                     tb = static_cast<int>(_pext_u64(to_ord64(first_lane(r)), mask));
                 } while (tb != b);
@@ -864,9 +858,6 @@ void pext_msd_inplace_64(T* data, size_t n, const uint64_t* masks, const uint64_
                 T first_val = static_cast<T>(_mm_cvtsi128_si64(_mm256_castsi256_si128(r0)));
                 int tb = static_cast<int>(_pext_u64(to_ord64(first_val), mask));
                 size_t dst_slot = next_blk[tb]++;
-                if (dst_slot + 1 < end_blk[tb]) {
-                    _mm_prefetch(reinterpret_cast<const char*>(data + (dst_slot + 1) * kBlk64), _MM_HINT_T0);
-                }
                 if (dst_slot >= total_aligned) {
                     _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + dst_slot * kBlk64), r0);
                     _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + dst_slot * kBlk64 + 4), r1);
@@ -896,9 +887,6 @@ void pext_msd_inplace_64(T* data, size_t n, const uint64_t* masks, const uint64_
             } else {
                 do {
                     const size_t dst_slot = next_blk[tb]++;
-                    if (dst_slot + 1 < end_blk[tb]) {
-                        _mm_prefetch(reinterpret_cast<const char*>(data + (dst_slot + 1) * kBlk64), _MM_HINT_T0);
-                    }
                     swap_blk(data + dst_slot * kBlk64, r0, r1);
                     first_val = static_cast<T>(_mm_cvtsi128_si64(_mm256_castsi256_si128(r0)));
                     tb = static_cast<int>(_pext_u64(to_ord64(first_val), mask));
