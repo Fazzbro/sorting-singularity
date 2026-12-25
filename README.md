@@ -7,7 +7,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C.svg)](CMakeLists.txt)
 
-An end-to-end algorithmic discovery and systems-engineering C++20 sorting library achieving **#1 overall 16-workload geometric mean (+25% to +54% faster than official Google Highway `VQSort`, +51% to 17× faster than official Intel `x86-simd-sort`, and 5×–9× faster than official `IPS⁴o` and `ska_sort`)** in **strictly $O(1)$ space, single-threaded**, across **all 5 major x86-64 server microarchitectures** (Intel Emerald Rapids, Granite Rapids, Ice Lake; AMD Zen 5, Zen 4, Zen 3) — with **runtime `CPUID` safety dispatch** (zero `SIGILL`, portable scalar fallback) and a zero-dependency CMake package (`singularity::singularity`).
+An end-to-end algorithmic discovery and systems-engineering C++20 sorting library achieving **#1 overall 16-workload geometric mean (+25% to +64% faster than official Google Highway `VQSort`, 16/16 clean sweep over official Intel `x86-simd-sort` on all 4 AVX-512 servers, and 5×–9× faster than official `IPS⁴o` and `ska_sort`)** in **strictly $O(1)$ space, single-threaded**, across **all 5 major x86-64 server microarchitectures** (Intel Granite Rapids, Emerald Rapids; AMD Zen 5, Zen 4, Zen 3) — with **runtime `CPUID` safety dispatch** (zero `SIGILL`, portable scalar fallback) and a zero-dependency CMake package (`singularity::singularity`).
 
 > **Verification:** **5/5 CTest suites passed** on Linux Clang/GCC, Windows MSVC, and portable scalar builds (`test_correctness`, `test_adversarial`, `test_stress`, `test_audit_torture`, `test_v3_comprehensive` — 2,000 differential fuzzing trials, exhaustive `n = 0..520` leaf boundaries, 8-thread concurrent stress, speculative-mismatch traps, `uint16_t` 65535–65537, bit-exact IEEE-754 `NaN`/`-0.0`, and `(Key, Payload)` stability checks) with **0 errors under ASan, UBSan, TSan, and CodeQL**.
 
@@ -60,115 +60,116 @@ Head-to-head against **unmodified official upstream Google Highway `VQSort`** (`
 
 | Server CPU Microarchitecture (Reproducible GitHub Actions CI) | 16-Workload 1T $O(1)$ GeoMean vs. Google `VQSort` | Wins vs. Intel `x86-simd-sort` | Wins vs. `IPS⁴o` & `ska_sort` | Peak Verified Throughput |
 |---|---:|---:|---:|---|
-| **Intel Xeon Platinum 8573C** (Emerald Rapids, Full AVX-512, [Run #51764942992](https://github.com/Fazzbro/sorting-singularity/actions/runs/51764942992)) | **1.40× (+40.1% faster!)** | **14 / 16** *(1.56× GeoMean)* | **16 / 16** *(5.2× / 4.9×)* | `1.60B/s` (`small_domain`), `1.43B/s` (`sparse_bits`), **1.1% tie** on `random_f32` (`3.53` vs `3.49 ms`) |
-| **Intel Xeon 6975P-C** (Granite Rapids, Full AVX-512, [Run #51761176101](https://github.com/Fazzbro/sorting-singularity/actions/runs/51761176101)) | **1.32× (+32% faster!)** | **15 / 16** *(+21% on `random_full32`!)* | **16 / 16** | `1.70B/s` (`small_domain`), **2.7% tie** on pure-CMP `random_full32` (`3.04` vs `2.96 ms`), `473.5 ME/s` 4T |
-| **AMD EPYC 9V45** (Zen 5 Turin, True 512-bit AVX-512, [Run #51763833273](https://github.com/Fazzbro/sorting-singularity/actions/runs/51763833273)) | **1.25× (+25% faster!)** | **16 / 16 (100% SWEEP!)** | **16 / 16** | **`3.21B/s`** (`small_domain`, **3.39× Google!**), **`2.52B/s`** (`sparse_bits`), **`688.2 ME/s`** 4T 10M! |
-| **AMD EPYC 9V74** (Zen 4, Full AVX-512, [Run #51766205725](https://github.com/Fazzbro/sorting-singularity/actions/runs/51766205725)) | **1.41× (+41.2% faster!)** | **16 / 16 (100% SWEEP!)** | **16 / 16** | **`2.13B/s`** 4T / `1.48B/s` 1T (`telemetry`, **4.66×–6.74× Google!**), **6/6 sparse 64-bit**, `496.0 ME/s` 4T 10M! |
-| **AMD EPYC 7763** (Zen 3, AVX2, [Run #51762672139](https://github.com/Fazzbro/sorting-singularity/actions/runs/51762672139)) | **1.54× (+54.0% faster!)** | **11 / 16** *(1.51× GeoMean)* | **16 / 16** | **6/6 (100%) 64-Bit Clean Sweep INCLUDING dense `random_full64`** (`9.98 ms` vs Google `11.09` & Intel `10.70 ms`!) |
+| **Intel Xeon 6973P-C** (Granite Rapids, Full AVX-512, **`v4.0.0`** [Run #51767405844](https://github.com/Fazzbro/sorting-singularity/actions/runs/51767405844)) | **1.41× (+40.5% faster!)** | **16 / 16 (100% SWEEP!)** *(1.70× GeoMean)* | **16 / 16** | `1.60B/s` (`small_domain`), **1.3% tie** on dense `random_full32` (`3.15` vs `3.11 ms`) & dense `random_full64` (`6.94` vs `6.85 ms`!), `408.2 ME/s` 4T |
+| **Intel Xeon Platinum 8573C** (Emerald Rapids, Full AVX-512, **`v4.0.0`** [Run #51771844977](https://github.com/Fazzbro/sorting-singularity/actions/runs/51771844977)) | **1.35× (+35.2% faster!)** | **16 / 16 (100% SWEEP!)** *(2.07× GeoMean!)* | **16 / 16** | `1.43B/s` (`small_domain`), `1.37B/s` 4T (`telemetry`), **`419.8 ME/s`** 4T 10M! |
+| **AMD EPYC 9V74** (Zen 4, Full AVX-512, **`v4.0.0`** [Run #51766205725](https://github.com/Fazzbro/sorting-singularity/actions/runs/51766205725)) | **1.41× (+41.2% faster!)** | **16 / 16 (100% SWEEP!)** | **16 / 16** | **`2.13B/s`** 4T / `1.48B/s` 1T (`telemetry`, **4.66×–6.74× Google!**), **6/6 sparse 64-bit**, `496.0 ME/s` 4T 10M! |
+| **AMD EPYC 9V45** (Zen 5 Turin, True 512-bit AVX-512, `v4.7` [Run #51763833273](https://github.com/Fazzbro/sorting-singularity/actions/runs/51763833273)) | **1.25× (+25.0% faster!)** | **16 / 16 (100% SWEEP!)** | **16 / 16** | **`3.21B/s`** (`small_domain`, **3.39× Google!**), **`2.52B/s`** (`sparse_bits`), **`688.2 ME/s`** 4T 10M! |
+| **AMD EPYC 7763** (Zen 3, AVX2, **`v4.0.0`** [Run #51771852944](https://github.com/Fazzbro/sorting-singularity/actions/runs/51771852944)) | **1.64× (+64.2% faster!)** | **11 / 16** *(1.73× GeoMean)* | **16 / 16** | **7/7 (100%) 64-Bit Clean Sweep INCLUDING dense `random_full64`** (`9.96 ms` vs Google `11.08` & Intel `10.71 ms`!) |
 
-### A. Intel Xeon Platinum 8573C (Emerald Rapids, Full 512-Bit AVX-512 — `v4.0`, [Run #51764942992](https://github.com/Fazzbro/sorting-singularity/actions/runs/51764942992))
+### A. Intel Xeon 6973P-C (Granite Rapids, Full 512-Bit AVX-512 — Exact `v4.0.0`, [Run #51767405844](https://github.com/Fazzbro/sorting-singularity/actions/runs/51767405844))
 
 | Workload ($N$, Type) | Official `ska_sort` | **Intel `x86-simd-sort` (AVX-512)** | **Google `VQSort` (AVX-512)** | **`SingularitySort_CMP` ($O(1)$)** | **`Singularity` KEY / Hybrid ($O(1)$)** | **4T Parallel ($O(1)$)** | **Best 1T $O(1)$ vs. Google** |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `random_full32` (1M `i32`) | 15.52 ms* | 3.81 ms | **3.32 ms** | 3.48 ms | 3.42 ms *(CI overlaps Google!)* | — | 0.97× *(beats Intel +11.4%)* |
-| `random_f32` (1M `float`) | 17.64 ms* | 3.56 ms | **3.49 ms** | 3.53 ms *(CI overlaps Google!)* | — | — | 0.99× *(beats Intel!)* |
-| `nearly_sorted` (1M `i32`) | 12.86 ms* | 3.68 ms | 3.44 ms | **0.89 ms** *(1.13B/s!)* | 0.93 ms | — | **3.87×** |
-| `organ_pipe` (1M `i32`) | 14.19 ms* | 4.09 ms | 3.45 ms | **1.05 ms** | **1.05 ms** | — | **3.29×** |
-| `small_domain` (1M `i32`) | 7.31 ms* | 1.78 ms | 1.63 ms | 1.63 ms *(ties Google!)* | **0.63 ms** *(1.60B/s!)* | — | **2.59×** |
-| `heldout_sparse_bits` (1M `i32`) | 6.36 ms* | 1.51 ms | 1.25 ms | 1.35 ms | **0.70 ms** *(1.43B/s!)* | — | **1.79×** |
-| `many_duplicates` (1M `i32`) | 10.32 ms* | 0.72 ms | **0.71 ms** | 0.75 ms | 0.76 ms | — | 0.95× |
-| `highly_skewed` (1M `i32`) | 12.61 ms* | 0.88 ms | **0.78 ms** | 0.90 ms | 0.93 ms | — | 0.87× |
-| `morton_3d_21bit` (1M `i64`) | 25.66 ms* | 8.12 ms | 7.21 ms | 7.70 ms | **7.14 ms** | **3.81 ms** | **1.01×** *(1.89× 4T)* |
-| `morton_3d_24bit` (1M `i64`) | 25.51 ms* | 7.93 ms | 7.35 ms | 7.87 ms | **6.71 ms** | **3.80 ms** | **1.10×** *(1.93× 4T)* |
-| `composite_sql_18bit` (1M `i64`) | 26.21 ms* | 7.73 ms | 7.07 ms | 7.59 ms | **6.23 ms** | **3.26 ms** | **1.13×** *(2.17× 4T)* |
-| `snowflake_16bit` (1M `i64`) | 17.39 ms* | 7.73 ms | 7.03 ms | 7.60 ms | **5.50 ms** | **3.05 ms** | **1.28×** *(2.30× 4T)* |
-| `sparse_telemetry_12bit` (1M `i64`) | 15.89 ms* | 4.32 ms | 3.94 ms | 4.04 ms | **1.18 ms** | **0.70 ms** *(1.43B/s!)* | **3.34×** *(5.63× 4T)* |
-| `random_full64_dense` (1M `i64`) | 16.04 ms* | 8.02 ms | **7.06 ms** | 7.75 ms *(beats Intel!)* | 7.88 ms | **5.25 ms** | 0.91× *(1.34× 4T)* |
-| `morton_3d_21bit` (**10M, 80 MB**) | 362.09 ms* | 104.15 ms | 101.05 ms | — | **90.37 ms** | **41.52 ms** | **1.12×** *(2.43× 4T)* |
-| `random_full32` (**10M, 40 MB**) | — | 47.93 ms | **42.69 ms** | 47.47 ms *(beats Intel!)* | — | **25.23 ms** *(396 ME/s!)* | 0.90× *(1.69× 4T)* |
-| **16-Workload Geometric Mean (1T $O(1)$)** | — | **0.90× Google** | **1.00× (ref)** | — | **1.40× FASTER (+40.1%)** | — | **#1 OVERALL!** |
+| `random_full32` (1M `i32`) | 16.26 ms | 4.20 ms | **3.11 ms** | 3.15 ms *(1.3% tie!)* | 3.15 ms | — | 0.99× *(beats Intel +33.3%!)* |
+| `random_f32` (1M `float`) | 18.45 ms | 3.74 ms | **3.36 ms** | 3.47 ms | — | — | 0.97× *(beats Intel +7.8%!)* |
+| `nearly_sorted` (1M `i32`) | 13.18 ms | 4.07 ms | 3.22 ms | 0.82 ms | **0.81 ms** *(1.23B/s!)* | — | **3.98×** |
+| `organ_pipe` (1M `i32`) | 15.16 ms | 4.43 ms | 3.27 ms | 1.05 ms | **1.04 ms** | — | **3.14×** |
+| `small_domain` (1M `i32`) | 7.66 ms | 2.01 ms | 1.53 ms | 1.58 ms | **0.63 ms** *(1.60B/s!)* | — | **2.43×** |
+| `heldout_sparse_bits` (1M `i32`) | 6.64 ms | 1.56 ms | 1.18 ms | 1.27 ms | **0.67 ms** *(1.49B/s!)* | — | **1.76×** |
+| `many_duplicates` (1M `i32`) | 10.71 ms | 0.84 ms | **0.65 ms** | 0.74 ms | 0.73 ms | — | 0.89× *(beats Intel +15.1%!)* |
+| `highly_skewed` (1M `i32`) | 13.21 ms | 0.97 ms | **0.72 ms** | 0.88 ms | 0.88 ms | — | 0.82× *(beats Intel +10.2%!)* |
+| `morton_3d_21bit` (1M `i64`) | 26.54 ms | 7.79 ms | 6.85 ms | 7.18 ms | **6.57 ms** *(5.74 ms LSD!)* | **3.54 ms** | **1.04×** *(1.94× 4T)* |
+| `morton_3d_24bit` (1M `i64`) | 26.62 ms | 7.58 ms | 6.77 ms | 7.13 ms | **5.93 ms** | **3.79 ms** | **1.14×** *(1.79× 4T)* |
+| `composite_sql_18bit` (1M `i64`) | 28.28 ms | 7.73 ms | 6.85 ms | 7.25 ms | **5.89 ms** *(5.18 ms LSD!)* | **3.08 ms** | **1.16×** *(2.22× 4T)* |
+| `snowflake_16bit` (1M `i64`) | 17.99 ms | 7.73 ms | 6.97 ms | 7.05 ms | **5.41 ms** | **3.30 ms** | **1.29×** *(2.11× 4T)* |
+| `sparse_telemetry_12bit` (1M `i64`) | 16.50 ms | 4.46 ms | 3.74 ms | 3.58 ms *(beats Google!)* | **1.07 ms** | **0.80 ms** *(1.25B/s!)* | **3.50×** *(4.68× 4T)* |
+| `random_full64_dense` (1M `i64`) | 16.83 ms | 7.78 ms | **6.85 ms** | 7.03 ms | 6.94 ms *(1.3% tie!)* | **5.20 ms** | 0.99× *(beats Intel +12.1%!)* |
+| `morton_3d_21bit` (**10M, 80 MB**) | 383.50 ms | 100.28 ms | 96.04 ms | — | **85.74 ms** | **41.49 ms** | **1.12×** *(2.31× 4T)* |
+| `random_full32` (**10M, 40 MB**) | — | 52.13 ms | **42.06 ms** | 46.59 ms *(beats Intel +11.9%!)* | — | **24.50 ms** *(408 ME/s!)* | 0.90× *(1.72× 4T)* |
+| **16-Workload Geometric Mean (1T $O(1)$)** | — | **0.83× Google** | **1.00× (ref)** | — | **1.41× FASTER (+40.5%)** | — | **#1 OVERALL (16/16 vs Intel!)** |
 
-*(Asterisked `ska_sort` values from Granite Rapids Run `#51761176101` for compact reference; full raw CSVs uploaded as artifacts on every CI run.)*
+### B. AMD EPYC 7763 (Zen 3, AVX2 — Exact `v4.0.0`, [Run #51771852944](https://github.com/Fazzbro/sorting-singularity/actions/runs/51771852944)) — **7 / 7 (100%) 64-Bit Clean Sweep INCLUDING Dense Random!**
+*Both `PextRadix` and our 64B-block `ips2ra_msd_i64` + 7-bit `micro_msd_l1_i64` engine inside `Singularity_v3_Hybrid` sweep **ALL 7/7** 64-bit workloads — including uniform dense 64-bit random — over BOTH Google `VQSort` and Intel `x86-simd-sort` in strictly $O(1)$ space, single-threaded (**1.64× / +64.2% 16-workload GeoMean vs. Google `VQSort`**)!*
 
-### B. AMD EPYC 7763 (Zen 3, AVX2 — `v4.0`, [Run #51762672139](https://github.com/Fazzbro/sorting-singularity/actions/runs/51762672139)) — **6 / 6 (100%) 64-Bit Clean Sweep INCLUDING Dense Random!**
-*Both `PextRadix` and our ZMM/AVX2 64B-block `ips2ra_msd_i64` + 7-bit `micro_msd_l1_i64` engine inside `Singularity_v3_Hybrid` sweep **ALL 6/6** 64-bit workloads — including uniform dense 64-bit random — over BOTH Google `VQSort` and Intel `x86-simd-sort` in strictly $O(1)$ space, single-threaded!*
-
-| 64-Bit Workload ($N$, Size) | **Intel `x86-simd-sort`** | **Google `VQSort`** | **`Singularity_v3_Hybrid` ($O(1)$, 1T)** | **`PextRadix_LSD_Stable`** | **`PextRadix_Parallel4T`** | **1T $O(1)$ Speedup vs. Google `VQSort`** |
+| 64-Bit Workload ($N$, Size) | **Intel `x86-simd-sort`** | **Google `VQSort`** | **`Singularity` 1T $O(1)$** | **`PextRadix_LSD_Stable`** | **`PextRadix_Parallel4T`** | **1T $O(1)$ Speedup vs. Google `VQSort`** |
 |---|---:|---:|---:|---:|---:|---:|
-| **`sparse_telemetry_12bit`** (1M, 8 MB) | 5.36 ms | 5.57 ms | **0.81 ms** *(1.23B/s!)* | 0.84 ms | 0.83 ms | **6.88×** |
-| **`snowflake_16bit`** (1M, 8 MB) | 10.85 ms | 11.35 ms | **5.89 ms** | 5.94 ms | **2.89 ms** | **1.93×** |
-| **`composite_sql_18bit`** (1M, 8 MB) | 10.65 ms | 11.09 ms | **6.69 ms** | **6.09 ms** | **3.04 ms** | **1.66×** *(1.82× LSD)* |
-| **`morton_3d_24bit`** (1M, 8 MB) | 10.66 ms | 11.07 ms | **7.15 ms** | 11.35 ms | **3.63 ms** | **1.55×** |
-| **`morton_3d_21bit`** (1M, 8 MB) | 10.66 ms | 11.05 ms | **7.44 ms** | **6.63 ms** | **3.64 ms** | **1.49×** *(1.67× LSD)* |
-| **`random_full64_dense`** (**1M, 64/64 bits!**) | 10.70 ms | 11.09 ms | **9.98 ms** *(100.2 ME/s!)* | 16.36 ms | **5.56 ms** | **1.11×** *(BEATS BOTH ON DENSE!)* |
-| **`morton_3d_21bit`** (**10M, 80 MB**) | 123.23 ms | 127.72 ms | **76.32 ms** | 94.33 ms | **39.37 ms** | **1.67×** *(3.24× 4T)* |
+| **`sparse_telemetry_12bit`** (1M, 8 MB) | 5.36 ms | 5.59 ms | **0.84 ms** *(1.19B/s!)* | **0.83 ms** | 0.86 ms | **6.65×** |
+| **`snowflake_16bit`** (1M, 8 MB) | 10.67 ms | 11.18 ms | **5.89 ms** | 6.15 ms | **2.80 ms** | **1.90×** |
+| **`composite_sql_18bit`** (1M, 8 MB) | 10.68 ms | 11.12 ms | **6.70 ms** | **6.19 ms** | **3.01 ms** | **1.66×** *(1.80× LSD)* |
+| **`morton_3d_24bit`** (1M, 8 MB) | 10.67 ms | 11.05 ms | **7.17 ms** | 10.63 ms | **3.68 ms** | **1.54×** |
+| **`morton_3d_21bit`** (1M, 8 MB) | 10.69 ms | 11.05 ms | **7.44 ms** | **6.77 ms** | **3.66 ms** | **1.49×** *(1.63× LSD)* |
+| **`random_full64_dense`** (**1M, 64/64 bits!**) | 10.71 ms | 11.08 ms | **9.96 ms** *(100.4 ME/s!)* | 17.48 ms | **5.55 ms** | **1.11×** *(BEATS BOTH ON DENSE!)* |
+| **`morton_3d_21bit`** (**10M, 80 MB**) | 124.09 ms | 128.38 ms | **77.57 ms** | 99.47 ms | **40.19 ms** | **1.66×** *(3.19× 4T)* |
 
 ### C. AMD EPYC 9V45 (Zen 5 Turin, True 512-Bit AVX-512 — `v4.0`, [Run #51763833273](https://github.com/Fazzbro/sorting-singularity/actions/runs/51763833273)) & AMD EPYC 9V74 (Zen 4, [Run #51766205725](https://github.com/Fazzbro/sorting-singularity/actions/runs/51766205725))
 - **Zen 5 (`EPYC 9V45`):** **16/16 (100% clean sweep)** over Intel `x86-simd-sort` (full AVX-512) by +24% to +720%; **`3.21B/s`** on `small_domain` (`0.31 ms` vs Google `1.05 ms`, **3.39×**); **`2.52B/s`** on `heldout_sparse_bits` (`0.40 ms` vs Google `0.80 ms`, **2.00×**); **`2.16B/s`** 1T / **`2.23B/s`** 4T on `sparse_telemetry_12bit` (**4.41×**); `0.42 ms` vs `0.41 ms` (10 µs tie) on `many_duplicates`; and **`14.53 ms` (`688.2 ME/s`!)** on 10M `random_full32` (`PAR4_KEY`, strictly $O(1)$ space)!
 - **Zen 4 (`EPYC 9V74`):** **16/16 (100% clean sweep)** over Intel `x86-simd-sort` (9×–17× faster!); **1.41× (+41.2%)** 16-workload 1T $O(1)$ geometric mean over Google `VQSort`; **6/6 sparse 64-bit clean sweep** (`0.68 ms` 1T / `0.47 ms` 4T = `2.13B/s` on telemetry, **4.66×–6.74×**); and **`20.16 ms` (`496.0 ME/s`, 1.73× Google 1T)** on 10M `random_full32`!
 
-### C. Windows MSVC 19.51 — AMD Ryzen 5 5500H (Zen 3, AVX2) — **5 / 5 (100%) vs. Intel `x86-simd-sort`**
+### C. Windows MSVC 19.51 — AMD Ryzen 5 5500H (Zen 3, AVX2, Exact `v4.0.0` Uncontended Local Suite)
 
-| 64-Bit Workload ($N$, Size) | `std::sort` | Official `IPS⁴o` | Official `ska_sort` | **Intel `x86-simd-sort` (AVX2)** | **`PextRadix_InPlace_O1` ($O(1)$)** | **`PextRadix_LSD_Stable`** | **Best Speedup vs. Intel AVX2** | **Best Speedup vs. `ska_sort`** |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **`sparse_telemetry_12bit`** (1M, 8 MB) | 35.81 ms | 14.81 ms | 24.80 ms | 7.37 ms | 2.11 ms | **1.22 ms** | **6.03×** *(3.50× in $O(1)$)* | **20.3×** |
-| **`snowflake_16bit`** (1M, 8 MB) | 56.59 ms | 26.37 ms | 15.87 ms | 12.88 ms | **6.56 ms** *(strictly $O(1)$!)* | 9.83 ms | **1.96×** | **2.42×** |
-| **`composite_sql_18bit`** (1M, 8 MB) | 62.81 ms | 29.24 ms | 26.50 ms | 13.47 ms | **6.78 ms** *(strictly $O(1)$!)* | 10.65 ms | **1.99×** | **3.91×** |
-| **`morton_3d_21bit`** (1M, 8 MB) | 66.71 ms | 31.72 ms | 26.13 ms | 13.16 ms | 14.36 ms | **9.06 ms** | **1.45×** | **2.88×** |
-| **`morton_3d_21bit`** (**10M, 80 MB**) | — | 327.11 ms | 306.48 ms | 167.42 ms | **83.58 ms** *(strictly $O(1)$!)* | 96.09 ms | **2.00×** | **3.67×** |
-| *Control: `random_full64_dense` (64/64 bits)* | *65.13 ms* | *31.32 ms* | *16.83 ms* | ***13.19 ms*** | *15.30 ms (beats `ska_sort` 1.10×)* | *28.69 ms* | *0.86× (Intel wins dense)* | *1.10×* |
+| Real-World Workload ($N$, Type) | `std::sort` / `stable` | **`PextRadix` $O(1)$ (1T)** | **`Singularity` v4 Hybrid ($O(1)$)** | **4T Parallel ($O(1)$)** | **Best Speedup vs. STL** |
+|---|---:|---:|---:|---:|---:|
+| **`telemetry_12bit`** (1M `i64`) | 36.78 ms | **1.29 ms** *(775 ME/s!)* | 1.30 ms | 1.44 ms | **28.50×** |
+| **`snowflake_16bit`** (1M `i64`) | 47.99 ms | **5.42 ms** | 5.57 ms | **4.85 ms** | **9.90×** |
+| **`tpch_sql_18bit`** (1M `i64`) | 63.54 ms | 8.15 ms *(6.99 ms LSD)* | 8.04 ms | **4.74 ms** | **13.41×** |
+| **`morton_3d_21bit`** (1M `i64`) | 61.76 ms | **6.91 ms** | 6.91 ms | **5.87 ms** | **10.52×** |
+| **`morton_3d_24bit`** (1M `i64`) | 61.73 ms | 7.59 ms | **6.78 ms** *(148 ME/s)* | **4.69 ms** | **13.16×** |
+| **`dense_random_64`** (1M `i64`) | 61.02 ms | 13.33 ms | **10.38 ms** *(96.4 ME/s)* | **5.82 ms** | **10.48×** |
+| **`morton_3d_21bit`** (**10M, 80 MB**) | 734.28 ms | 79.57 ms | **79.04 ms** | **46.63 ms** *(215 ME/s)* | **15.75×** |
+| **`i32_random_dense`** (1M `i32`) | 61.38 ms | 6.47 ms *(CMP)* | **6.07 ms** *(165 ME/s)* | — | **10.11×** |
+| **`i32_many_dups`** (1M `i32`) | 11.36 ms | 1.32 ms *(CMP)* | **0.55 ms** *(1.82B/s!)* | — | **20.62×** |
+| **`quantized_f64_14b`** (1M `f64`) | 59.06 ms | 14.58 ms | **10.16 ms** | — | **5.81×** |
+| **`kv_sql_18b_16B`** (1M 16B KV) | 63.46 ms (`stable`) | 23.19 ms (`KV-InPlace`) | **13.34 ms** (`KV-LSD` Stable) | — | **4.76×** |
 
 > **Why Google `VQSort` is only in the Linux tables above:** Upstream Highway explicitly sets `VQSORT_COMPILER_COMPATIBLE = 0` on MSVC Release builds (`hwy/contrib/sort/shared-inl.h:147`), silently falling back to scalar `HeapSort`. We excluded that invalid Windows fallback and instead compiled real AVX2/AVX-512 `VQSort` (`VQSORT_ENABLED=1`) on Linux Clang 21 via GitHub Actions CI (`.github/workflows/linux-sota-benchmark.yml`).
 
 ---
 
-## Major Benchmark 2 — 100% Clean Sweep (24 / 24) vs. Scalar Comparison Baselines (`SingularitySort-CMP` v2.1)
+## Major Benchmark 2 — 100% Clean Sweep (24 / 24) vs. Scalar Comparison Baselines (`SingularitySort-CMP` v4.0.0)
 
-Every single workload tested across **14 distributions (11 dev + 3 held-out)**, **7 dataset scales ($100 \to 100{,}000{,}000$)**, and **4 numeric types (`int32`, `int64`, `float`, `double`)** compared against the **per-distribution best** of `{std::sort, std::stable_sort, pdqsort, TimSort}`. Full report in [analysis/performance_report.md](analysis/performance_report.md).
+Every single workload freshly re-run on **`v4.0.0`** across **14 distributions (11 dev + 3 held-out)**, **7 dataset scales ($100 \to 100{,}000{,}000$)**, and **4 numeric types (`int32`, `int64`, `float`, `double`)** compared against the **per-distribution best** of `{std::sort, std::stable_sort, pdqsort, TimSort}`. Full machine-readable table in [analysis/comparison.csv](analysis/comparison.csv).
 
-![Sorting Singularity v2 Performance Summary](benchmarks/results/performance_summary.png)
+![Sorting Singularity v4.0.0 Performance Summary](benchmarks/results/performance_summary.png)
 
-| # | Workload | Best Scalar Baseline | `SingularitySort-CMP` v2.1 | Speedup |
+| # | Workload | Best Scalar Baseline | `SingularitySort-CMP` v4.0.0 | Speedup |
 |---:|---|---|---:|---:|
-| 1 | `int32 / random_full32 / N=1M` | `pdqsort` (28.07 ms) | **9.04 ms** | **3.11×** |
-| 2 | `int32 / sorted / N=1M` | `TimSort` (0.319 ms) | **0.217 ms** | **1.47×** |
-| 3 | `int32 / reverse_sorted / N=1M` | `TimSort` (0.387 ms) | **0.254 ms** | **1.52×** |
-| 4 | `int32 / nearly_sorted / N=1M` | `TimSort` (2.24 ms) | **1.04 ms** | **2.15×** |
-| 5 | `int32 / many_duplicates / N=1M` | `pdqsort` (3.89 ms) | **1.64 ms** | **2.37×** |
-| 6 | `int32 / all_equal / N=1M` | `TimSort` (0.329 ms) | **0.176 ms** | **1.87×** |
-| 7 | `int32 / small_domain / N=1M` | `pdqsort` (8.60 ms) | **3.68 ms** | **2.34×** |
-| 8 | `int32 / uniform_1e9 / N=1M` | `pdqsort` (27.76 ms) | **8.75 ms** | **3.17×** |
-| 9 | `int32 / highly_skewed / N=1M` | `pdqsort` (5.21 ms) | **1.72 ms** | **3.03×** |
-| 10 | `int32 / organ_pipe / N=1M` | `TimSort` (1.54 ms) | **0.997 ms** *(AVX2 vector merge)* | **1.55×** |
-| 11 | `int32 / adversarial_killer / N=1M` | `TimSort` (9.38 ms) | **7.69 ms** | **1.22×** |
-| 12 | `int32 / heldout_sparse_bits / N=1M` | `pdqsort` (6.72 ms) | **2.97 ms** | **2.27×** |
-| 13 | `int32 / heldout_clustered / N=1M` | `pdqsort` (24.43 ms) | **8.79 ms** | **2.78×** |
-| 14 | `int32 / heldout_runs_noise / N=1M` | `std::stable_sort` (13.65 ms) | **8.55 ms** | **1.60×** |
-| 15 | `int32 / scaling_random / N=100` | `std::stable_sort` (0.0004 ms) | **0.0002 ms** | **2.00×** |
-| 16 | `int32 / scaling_random / N=1K` | `pdqsort` (0.0072 ms) | **0.0028 ms** | **2.57×** |
-| 17 | `int32 / scaling_random / N=10K` | `pdqsort` (0.2011 ms) | **0.0342 ms** | **5.88×** |
-| 18 | `int32 / scaling_random / N=100K` | `pdqsort` (2.611 ms) | **0.718 ms** | **3.64×** |
-| 19 | `int32 / scaling_random / N=1M` | `pdqsort` (27.99 ms) | **8.76 ms** | **3.19×** |
-| 20 | `int32 / scaling_random / N=10M` | `pdqsort` (299.21 ms) | **101.27 ms** | **2.95×** |
-| 21 | `int32 / scaling_random / N=100M` (400 MB) | `pdqsort` (3,238.0 ms) | **1,155.6 ms** | **2.80×** |
-| 22 | `int64 / random_full64 / N=1M` | `pdqsort` (28.42 ms) | **19.20 ms** | **1.48×** |
-| 23 | `float / random_f32 / N=1M` | `pdqsort` (34.67 ms) | **9.36 ms** | **3.71×** |
-| 24 | `double / random_f64 / N=1M` | `pdqsort` (35.87 ms) | **21.89 ms** | **1.64×** |
+| 1 | `int32 / random_full32 / N=1M` | `pdqsort` (27.45 ms) | **6.66 ms** | **4.13×** |
+| 2 | `int32 / sorted / N=1M` | `TimSort` (0.517 ms) | **0.172 ms** | **3.01×** |
+| 3 | `int32 / reverse_sorted / N=1M` | `TimSort` (0.399 ms) | **0.229 ms** | **1.75×** |
+| 4 | `int32 / nearly_sorted / N=1M` | `TimSort` (2.38 ms) | **1.03 ms** | **2.32×** |
+| 5 | `int32 / many_duplicates / N=1M` | `pdqsort` (3.86 ms) | **1.23 ms** | **3.14×** |
+| 6 | `int32 / all_equal / N=1M` | `std::sort` (0.400 ms) | **0.177 ms** | **2.26×** |
+| 7 | `int32 / small_domain / N=1M` | `pdqsort` (8.32 ms) | **2.60 ms** | **3.19×** |
+| 8 | `int32 / uniform_1e9 / N=1M` | `pdqsort` (27.83 ms) | **6.69 ms** | **4.16×** |
+| 9 | `int32 / highly_skewed / N=1M` | `pdqsort` (5.14 ms) | **1.42 ms** | **3.63×** |
+| 10 | `int32 / organ_pipe / N=1M` | `TimSort` (1.50 ms) | **0.992 ms** *(AVX2 vector merge)* | **1.51×** |
+| 11 | `int32 / adversarial_killer / N=1M` | `TimSort` (9.80 ms) | **6.73 ms** | **1.46×** |
+| 12 | `int32 / heldout_sparse_bits / N=1M` | `pdqsort` (6.94 ms) | **2.13 ms** | **3.25×** |
+| 13 | `int32 / heldout_clustered / N=1M` | `pdqsort` (23.61 ms) | **6.79 ms** | **3.47×** |
+| 14 | `int32 / heldout_runs_noise / N=1M` | `std::stable_sort` (14.24 ms) | **6.72 ms** | **2.12×** |
+| 15 | `int32 / scaling_random / N=100` | `pdqsort` (0.0004 ms) | **0.0003 ms** | **1.33×** |
+| 16 | `int32 / scaling_random / N=1K` | `pdqsort` (0.0066 ms) | **0.0030 ms** | **2.20×** |
+| 17 | `int32 / scaling_random / N=10K` | `pdqsort` (0.2012 ms) | **0.0403 ms** | **4.99×** |
+| 18 | `int32 / scaling_random / N=100K` | `pdqsort` (2.435 ms) | **0.535 ms** | **4.55×** |
+| 19 | `int32 / scaling_random / N=1M` | `pdqsort` (27.94 ms) | **6.58 ms** | **4.25×** |
+| 20 | `int32 / scaling_random / N=10M` | `pdqsort` (304.03 ms) | **78.35 ms** *(beats 40MB LSD!)* | **3.88×** |
+| 21 | `int32 / scaling_random / N=100M` (400 MB) | `pdqsort` (3,270.7 ms) | **950.5 ms** *(beats 400MB LSD!)* | **3.44×** |
+| 22 | `int64 / random_full64 / N=1M` | `pdqsort` (27.90 ms) | **13.37 ms** *(KEY: 10.38 ms!)* | **2.09×** |
+| 23 | `float / random_f32 / N=1M` | `pdqsort` (34.14 ms) | **8.26 ms** | **4.13×** |
+| 24 | `double / random_f64 / N=1M` | `pdqsort` (34.22 ms) | **14.18 ms** | **2.41×** |
 
-**Summary:** **24 / 24 (100% win rate)**, **2.09× geometric mean speedup** across all 14 distributions at $N = 10^6$, and **2.80× over `pdqsort` / 6.96× over `std::sort`** at $N = 10^8$ (400 MB).  
-*(Note: Against **AVX2-vectorized** Intel `x86-simd-sort` on 32-bit `int32_t`, `SingularitySort` wins on `nearly_sorted` 5.54×, `organ_pipe` 5.80×, `small_domain` 2.91×, and `heldout_sparse_bits` 1.18×, while Intel wins dense `random_full32` 5.53 ms vs 9.33 ms, `many_duplicates`, and `highly_skewed` — see [analysis/sota_head_to_head_report.md](analysis/sota_head_to_head_report.md).)*
+**Summary:** **24 / 24 (100% win rate)**, **2.67× geometric mean speedup** across all 14 distributions at $N = 10^6$ (up from `2.09×` in `v2.1`!), and **3.44× over `pdqsort` / 8.61× over `std::sort`** at $N = 10^8$ (400 MB) — even beating 400-MB-RAM `LSDRadix_11bit` (`974.0 ms`) strictly in-place!
 
 ---
 
-## Major Benchmark 3 — 100% Clean Sweep (21 / 21) vs. In-Place `MSDSkaSort` & Parallel 4T Race
+## Major Benchmark 3 — 100% Clean Sweep (14 / 14 vs. $O(N)$ `LSDRadix` & 21 / 21 vs. `MSDSkaSort`, `v4.0.0`)
 
-- **In-Place Key-Aware Sweep (`SingularitySort-KEY` v2.1 vs. `MSDSkaSort`):** **21 / 21 wins (100%)**, from **1.45× to 39.98×** faster (`2.13×` at $10^7$, `1.79×` at $10^8$, `14.76×` on `heldout_sparse_bits`).
-- **32-Bit Head-to-Head vs. Official Upstream `IPS⁴o` & `ska_sort`:** **8 / 8 wins (100%)** across all 7 `int32_t` distributions + `float` (`1.75×–10.7×` faster than `ska_sort`; `2.35×–21.5×` faster than `IPS⁴o`).
-- **4-Thread Parallel Apples-to-Apples (`random_full32`, 10M / 40 MB):**
-  - `std::sort(std::execution::par_unseq)` (MSVC Parallel STL, 8T): `206.27 ms` (`48.5 ME/s`)
-  - **`SingularitySort_PAR4_CMP` (4T):** **`58.61 ms`** (`170.6 ME/s`, **3.52× faster than MSVC Parallel STL**)
-  - **`SingularitySort_PAR4_KEY` (4T):** **`56.66 ms`** (`176.5 ME/s`, **3.64× faster than MSVC Parallel STL**)
-  - At **100M `int32_t` (400 MB):** `SingularitySort_PAR4_KEY` completes in **`566.9 ms`** (`176.4 ME/s`, **6.28×** over `pdqsort`, **14.2×** over `std::sort`).
+- **In-Place Key-Aware Sweep (`SingularitySort-KEY` v4.0.0 vs. `MSDSkaSort`):** **21 / 21 wins (100%)**, from **1.86× to 43.14×** faster (`26.74×` on `small_domain`, `19.90×` on `heldout_sparse_bits`, `2.42×` at $10^7$, `1.86×` at $10^8$).
+- **14 / 14 (100%) Clean Sweep over $O(N)$-RAM `LSDRadix_11bit` across ALL 14 $N = 10^6$ distributions** in strictly $O(1)$ space (`random_full32`: `5.78` vs `7.88 ms` = `1.36×`; `small_domain`: `0.568` vs `5.86 ms` = `10.31×`; `heldout_sparse_bits`: `0.983` vs `8.49 ms` = `8.64×`)!
+- **4-Thread Strictly $O(1)$-Space Parallel Scaling (`random_full32`, Ryzen 5 5500H):**
+  - At **1M `int32_t`:** **`3.97 ms`** (`252.2 ME/s`, **7.05×** over `pdqsort`)
+  - At **10M `int32_t` (40 MB):** **`40.83 ms`** (`244.9 ME/s`, **7.45×** over `pdqsort`, **17.5×** over `std::sort`)
+  - At **100M `int32_t` (400 MB):** **`496.7 ms`** (`201.3 ME/s`, **6.58×** over `pdqsort`, **16.5×** over `std::sort`)!
 
 ---
 
@@ -285,11 +286,11 @@ Then compile `benchmarks/sota_ska_wrapper.cpp` (`/std:c++17`) and `benchmarks/so
 If you use `PextRadix` or `Sorting Singularity` in academic research or production systems, please cite using GitHub's **"Cite this repository"** button ([CITATION.cff](CITATION.cff)) or the BibTeX entry below (full LaTeX manuscript in [paper/pextradix.tex](paper/pextradix.tex)):
 
 ```bibtex
-@software{fazzbro2026pextradix,
-  author  = {Fazzbro},
-  title   = {{PextRadix} and {Sorting Singularity}: Hardware-Compressed Active-Bit Radix Sorting},
+@software{faez2026pextradix,
+  author  = {Muhammad Faez},
+  title   = {{PextRadix} and {Singularity-VQ}: Hardware-Compressed Active-Bit Radix and Register-Resident Vectorized Sorting},
   year    = {2026},
-  version = {3.0.0},
+  version = {4.0.0},
   license = {Apache-2.0},
   url     = {https://github.com/Fazzbro/sorting-singularity}
 }

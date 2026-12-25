@@ -114,7 +114,7 @@ High-throughput in-memory sorting on modern x86-64 processors is dominated by tw
 
 We present \textbf{\pextradix{}} and its unified hybrid companion \textbf{\singvq{} v4.0}, a strictly $O(1)$-auxiliary-space sorting architecture engineered for modern x86-64 microarchitectures. First, we formalize and prove the \emph{Generalized \texttt{PEXT} Active-Bit Decomposition Theorem}, showing that hardware BMI2 \texttt{PEXT}/\texttt{PDEP} instructions compress any arbitrary active-bit support $\Delta = \bigvee_i (u_i \oplus u_0)$ of cardinality $k$ into $d = \lceil k/r \rceil$ strictly order-preserving radix passes independent of bit contiguity. Second, we introduce \emph{Speculatively Fused Probe+Histogram} execution and \emph{L1-Resident $O(1)$-Scratch Micro-LSD Leaf Completion}, extending single-global-pass strictly $O(1)$-space sorting up to $k \le 24$ scattered bits while eliminating sparse histogram scans. Third, for dense keys ($k > 24$) and floating-point workloads, we engineer \singvq{} v4.0: a register-resident, zero-\texttt{memcpy} 512-bit AVX-512/AVX2 vectorized Quicksort featuring runtime Intel/AMD \texttt{CPUID} compress-store dispatch, fused \texttt{\_mm512\_mask\_max\_*} sorting networks ($-25\%$ vector operations), Green's $8\times 16$ column-sort leaves, 8-bank odd-stride L1D counting, and a native zero-bijection 512-bit IEEE-754 \texttt{float} engine.
 
-Evaluated with 15 independent random seeds across five x86-64 server microarchitectures (Intel Emerald Rapids, Intel Granite Rapids, AMD Zen~5 Turin, AMD Zen~4, and AMD Zen~3) against unmodified, SHA-pinned upstream Google Highway \vqsort{}, Intel \xsimd{}, \ipsfo{}, and \skasort{}, our strictly $O(1)$-space single-threaded engine achieves \textbf{1.25$\times$--1.54$\times$ faster 16-workload geometric mean than Google \vqsort{}} on every tested microarchitecture, sweeps Intel \xsimd{} on \textbf{16/16} workloads on AMD Zen~4 and Zen~5 (\textbf{14/16--15/16} on Intel Xeon), achieves a \textbf{6/6 64-bit clean sweep including dense 64-bit random keys} on AMD Zen~3 AVX2, reaches \textbf{3.21 billion keys/s} single-threaded on Zen~5, and delivers up to \textbf{6.88$\times$} over Google \vqsort{} and \textbf{35.1$\times$} over \skasort{}. All builds are verified with zero errors under ASan, UBSan, TSan, CodeQL, and exhaustive differential fuzzing.
+Evaluated with 15 independent random seeds across five x86-64 server microarchitectures (Intel Granite Rapids, Intel Emerald Rapids, AMD Zen~5 Turin, AMD Zen~4, and AMD Zen~3) against unmodified, SHA-pinned upstream Google Highway \vqsort{}, Intel \xsimd{}, \ipsfo{}, and \skasort{}, our strictly $O(1)$-space single-threaded engine achieves \textbf{1.25$\times$--1.64$\times$ faster 16-workload geometric mean than Google \vqsort{}} on every tested microarchitecture, sweeps Intel \xsimd{} on \textbf{16/16 (100\%)} of workloads across all four AVX-512 servers (Intel Granite Rapids, Intel Emerald Rapids, AMD Zen~4, and AMD Zen~5), achieves a \textbf{7/7 64-bit clean sweep including dense 64-bit random keys} on AMD Zen~3 AVX2 (and a 1.3\% overlapping-CI tie on dense 64-bit on Granite Rapids AVX-512), reaches \textbf{3.21 billion keys/s} single-threaded on Zen~5, and delivers up to \textbf{6.65$\times$} over Google \vqsort{} and \textbf{34.4$\times$} over \skasort{}. All builds are verified with zero errors under ASan, UBSan, TSan, CodeQL, and exhaustive differential fuzzing.
 
 \vspace{0.5em}
 \noindent\textbf{Keywords:} Radix sort, SIMD sorting, BMI2 \texttt{PEXT}/\texttt{PDEP}, AVX-512, AVX2, Morton Z-order codes, in-place sorting, algorithm engineering.
@@ -148,7 +148,7 @@ This paper makes five concrete theoretical and systems contributions:
   \item \textbf{Generalized \texttt{PEXT} Active-Bit Decomposition Theory (Section~\ref{sec:theory}):} We formalize active-bit support compression via hardware BMI2 \texttt{PEXT}/\texttt{PDEP}~\cite{intel2024sdm,amd2024apm}, proving strict order preservation, pass-count optimality ($\lceil k/r \rceil$ passes independent of bit contiguity), overflow-freedom for L1 \texttt{uint16\_t} counting leaves, loop-invariant safety of double-ended SIMD partitioning, zero-metadata block-cycle bijections, and worst-case $O(n \log n)$ / strictly $O(1)$ space guarantees.
   \item \textbf{Strictly $O(1)$-Space \pextradix{} Architecture (Section~\ref{sec:arch}):} We combine deterministic 512-key speculative probing fused with Pass-1 histogramming, 64-byte cache-line block-cycle \texttt{PEXT-MSD} permutation, and \emph{L1-Resident $O(1)$-Scratch Micro-LSD Leaf Completion}, enabling single-global-RAM-scatter sorting for arbitrary scattered supports up to $k \le 24$ bits.
   \item \textbf{Register-Resident \singvq{} v4.0 Hybrid Engine (Section~\ref{sec:microarch}):} For dense keys ($k > 24$) and floating-point arrays, we engineer a zero-\texttt{memcpy} register-resident 512-bit AVX-512/AVX2 Quicksort with runtime Intel/AMD \texttt{CPUID} compress-store dispatch (and explicit protection against microcoded AMD Zen~1/2 BMI2), fused \texttt{\_mm512\_mask\_max\_*} sorting networks, Green's $8\times 16$ column-sort leaves, 8-bank odd-stride L1D counting, and a native zero-bijection 512-bit \texttt{float} engine.
-  \item \textbf{Multi-Architecture SOTA Evaluation (Section~\ref{sec:eval}):} Across five distinct x86-64 server CPUs (Intel Emerald Rapids, Intel Granite Rapids, AMD Zen~5 Turin, AMD Zen~4, AMD Zen~3) plus a consumer Ryzen workstation, evaluated over 15 independent random seeds against SHA-pinned upstream Google \vqsort{}, Intel \xsimd{}, \ipsfo{}, and \skasort{}, our strictly $O(1)$-space single-threaded engine wins the 16-workload geometric mean by \textbf{1.25$\times$--1.54$\times$} over Google \vqsort{} on every tested server CPU.
+  \item \textbf{Multi-Architecture SOTA Evaluation (Section~\ref{sec:eval}):} Across five distinct x86-64 server CPUs (Intel Granite Rapids, Intel Emerald Rapids, AMD Zen~5 Turin, AMD Zen~4, AMD Zen~3) plus a consumer Ryzen workstation, evaluated over 15 independent random seeds against SHA-pinned upstream Google \vqsort{}, Intel \xsimd{}, \ipsfo{}, and \skasort{}, our strictly $O(1)$-space single-threaded engine wins the 16-workload geometric mean by \textbf{1.25$\times$--1.64$\times$} over Google \vqsort{} on every tested server CPU.
   \item \textbf{Transparent Engineering \& Open Artifact (Sections~\ref{sec:limits}--\ref{sec:conclusion}):} We document negative/reverted ablations alongside wins, state all strict-aliasing, ISA-portability, and counter-range boundaries candidly, and release the complete Apache-2.0 codebase, CI sanitizer suite, and exact benchmark logs.
 \end{enumerate}
 
@@ -449,8 +449,8 @@ On narrow-domain inputs ($\max - \min < 2048$), single-histogram scalar counting
 \paragraph{Hardware Testbeds.}
 We evaluate across five x86-64 server microarchitectures via automated Linux Clang~21 CI runners (\texttt{-O3 -march=native -mavx2 -mbmi2 -mpopcnt -std=c++20}) plus one local Windows consumer workstation (MSVC 19.51 \texttt{/O2 /Oi /Ot /arch:AVX2}):
 \begin{itemize}
+  \item \textbf{Intel Xeon 6973P-C} (Granite Rapids, Full AVX-512 + BMI2, Linux Clang~21)
   \item \textbf{Intel Xeon Platinum 8573C} (Emerald Rapids, Full AVX-512 + BMI2, Linux Clang~21)
-  \item \textbf{Intel Xeon 6975P-C} (Granite Rapids, Full AVX-512 + BMI2, Linux Clang~21)
   \item \textbf{AMD EPYC 9V45} (Zen~5 Turin, Native 512-bit AVX-512 + BMI2, Linux Clang~21)
   \item \textbf{AMD EPYC 9V74} (Zen~4, Full AVX-512 + BMI2, Linux Clang~21)
   \item \textbf{AMD EPYC 7763} (Zen~3, AVX2 + Hardware BMI2, Linux Clang~21)
@@ -479,22 +479,22 @@ Before benchmarking, release \texttt{v4.0.0} passed all 5 CTest suites (\texttt{
 
 \subsection{Cross-Architecture Summary (All 5 Server CPUs)}
 
-Table~\ref{tab:multiarch} and Figure~\ref{fig:geomean} summarize the end-to-end 16-workload strictly $O(1)$-space single-threaded performance of \singsort{} v4.0 across all five server microarchitectures. On \textbf{every single CPU tested}, our unified $O(1)$-space single-threaded engine achieves the fastest overall 16-workload geometric mean, beating unmodified Google Highway \vqsort{} by \textbf{1.25$\times$ to 1.54$\times$ (+25.0\% to +54.0\%)} and defeating Intel \xsimd{} on \textbf{14/16--16/16} workloads on AVX-512 servers (\textbf{100\% sweep} on AMD Zen~4 and Zen~5).
+Table~\ref{tab:multiarch} and Figure~\ref{fig:geomean} summarize the end-to-end 16-workload strictly $O(1)$-space single-threaded performance of \singsort{} v4.0 across all five server microarchitectures (with exact release/commit provenance reported per cloud runner). On \textbf{every single CPU tested}, our unified $O(1)$-space single-threaded engine achieves the fastest overall 16-workload geometric mean, beating unmodified Google Highway \vqsort{} by \textbf{1.25$\times$ to 1.64$\times$ (+25.0\% to +64.2\%)} and achieving a \textbf{16/16 (100\%) clean sweep} over Intel \xsimd{} on all four AVX-512 servers (both Intel Xeon generations and both AMD Zen~4/5 generations).
 
 \begin{table}[t]
 \centering
-\caption{\singsort{} v4.0 cross-architecture summary (strictly $O(1)$ space, 1T, 16-workload geometric mean vs.\ unmodified Google Highway \vqsort{}, Linux Clang~21, 15 seeds).}
+\caption{\singsort{} v4.0 cross-architecture summary (strictly $O(1)$ space, 1T, 16-workload geometric mean vs.\ unmodified Google Highway \vqsort{}, Linux Clang~21, 15 seeds). Four of five server architectures execute the exact final tagged \texttt{v4.0.0} engine; Zen~5 reflects \texttt{v4.7} prior to final register-resident ZMM tuning due to random cloud runner assignment.}
 \label{tab:multiarch}
-\small
+\footnotesize
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-\textbf{Server CPU Microarchitecture} & \textbf{CI Run ID} & \textbf{16-Wl.\ GeoMean vs.\ \vqsort{}} & \textbf{Wins vs.\ \xsimd{}} & \textbf{Peak 1T / 4T (10M)} \\
+\textbf{Server CPU Microarchitecture} & \textbf{Run ID (Tag)} & \textbf{16-Wl.\ GeoMean vs.\ \vqsort{}} & \textbf{Wins vs.\ \xsimd{}} & \textbf{Peak 1T / 4T (10M)} \\
 \midrule
-Intel Xeon 8573C (Emerald Rapids, AVX-512) & \texttt{\#51764942992} & \textbf{1.40$\times$ (+40.1\%)} & 14 / 16 & 1.60B/s / 396 ME/s \\
-Intel Xeon 6975P-C (Granite Rapids, AVX-512) & \texttt{\#51761176101} & \textbf{1.32$\times$ (+32.0\%)} & 15 / 16 & 1.70B/s / 474 ME/s \\
-AMD EPYC 9V45 (Zen~5 Turin, True 512b) & \texttt{\#51763833273} & \textbf{1.25$\times$ (+25.0\%)} & \textbf{16 / 16} & \textbf{3.21B/s} / \textbf{688 ME/s} \\
-AMD EPYC 9V74 (Zen~4, Full AVX-512) & \texttt{\#51766205725} & \textbf{1.41$\times$ (+41.2\%)} & \textbf{16 / 16} & 1.48B/s / 496 ME/s \\
-AMD EPYC 7763 (Zen~3, AVX2 + BMI2) & \texttt{\#51762672139} & \textbf{1.54$\times$ (+54.0\%)} & 11 / 16 & 1.36B/s / 293 ME/s \\
+Intel Xeon 6973P-C (Granite Rapids, AVX-512) & \texttt{\#51767405844} (\texttt{v4.0.0}) & \textbf{1.41$\times$ (+40.5\%)} & \textbf{16 / 16} (1.70$\times$) & 1.60B/s / 408 ME/s \\
+Intel Xeon 8573C (Emerald Rapids, AVX-512) & \texttt{\#51771844977} (\texttt{v4.0.0}) & \textbf{1.35$\times$ (+35.2\%)} & \textbf{16 / 16} (2.07$\times$) & 1.43B/s / 420 ME/s \\
+AMD EPYC 9V74 (Zen~4, Full AVX-512) & \texttt{\#51766205725} (\texttt{v4.0.0}) & \textbf{1.41$\times$ (+41.2\%)} & \textbf{16 / 16} & 1.48B/s / 496 ME/s \\
+AMD EPYC 9V45 (Zen~5 Turin, True 512b) & \texttt{\#51763833273} (\texttt{v4.7}) & \textbf{1.25$\times$ (+25.0\%)} & \textbf{16 / 16} & \textbf{3.21B/s} / \textbf{688 ME/s} \\
+AMD EPYC 7763 (Zen~3, AVX2 + BMI2) & \texttt{\#51771852944} (\texttt{v4.0.0}) & \textbf{1.64$\times$ (+64.2\%)} & 11 / 16 (1.73$\times$) & 1.32B/s / 288 ME/s \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -508,10 +508,10 @@ AMD EPYC 7763 (Zen~3, AVX2 + BMI2) & \texttt{\#51762672139} & \textbf{1.54$\time
   height=5.2cm,
   bar width=16pt,
   ylabel={16-Workload GeoMean Speedup vs.\ Google \vqsort{}},
-  ymin=0.9, ymax=1.72,
-  ytick={1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6},
-  yticklabels={1.0$\times$, 1.1$\times$, 1.2$\times$, 1.3$\times$, 1.4$\times$, 1.5$\times$, 1.6$\times$},
-  symbolic x coords={Emerald Rapids, Granite Rapids, Zen 5 Turin, Zen 4, Zen 3 AVX2},
+  ymin=0.9, ymax=1.82,
+  ytick={1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7},
+  yticklabels={1.0$\times$, 1.1$\times$, 1.2$\times$, 1.3$\times$, 1.4$\times$, 1.5$\times$, 1.6$\times$, 1.7$\times$},
+  symbolic x coords={Granite Rapids, Emerald Rapids, Zen 4, Zen 5 Turin, Zen 3 AVX2},
   xtick=data,
   xticklabel style={font=\footnotesize},
   ymajorgrids=true,
@@ -524,11 +524,11 @@ AMD EPYC 7763 (Zen~3, AVX2 + BMI2) & \texttt{\#51762672139} & \textbf{1.54$\time
   enlarge x limits=0.14
 ]
   \addplot[fill=NavyBlue!80, draw=NavyBlue] coordinates {
-    (Emerald Rapids, 1.40)
-    (Granite Rapids, 1.32)
-    (Zen 5 Turin, 1.25)
+    (Granite Rapids, 1.41)
+    (Emerald Rapids, 1.35)
     (Zen 4, 1.41)
-    (Zen 3 AVX2, 1.54)
+    (Zen 5 Turin, 1.25)
+    (Zen 3 AVX2, 1.64)
   };
   \node[anchor=south east, font=\scriptsize\color{AccentCrimson}] at (axis cs:Zen 3 AVX2,1.01) {Google Highway \vqsort{} baseline ($1.00\times$)};
 \end{axis}
@@ -537,82 +537,82 @@ AMD EPYC 7763 (Zen~3, AVX2 + BMI2) & \texttt{\#51762672139} & \textbf{1.54$\time
 \label{fig:geomean}
 \end{figure}
 
-\subsection{Full 16-Workload AVX-512 Evaluation (Intel Emerald Rapids)}
+\subsection{Full 16-Workload AVX-512 Evaluation (Intel Granite Rapids, Exact \texttt{v4.0.0})}
 
-Table~\ref{tab:emerald} reports the complete 16-workload breakdown on Intel Xeon Platinum 8573C (Emerald Rapids, full AVX-512, Run \texttt{\#51764942992}). Three findings stand out:
+Table~\ref{tab:emerald} reports the complete 16-workload breakdown from a single exact \texttt{v4.0.0} run on Intel Xeon 6973P-C (Granite Rapids, full AVX-512, Run \texttt{\#51767405844}). Three findings stand out:
 \begin{enumerate}
-  \item \textbf{Complete 6/6 Sparse 64-Bit Victory over AVX-512 \vqsort{}:} Strictly $O(1)$-space \pextradix{} / Hybrid beats full AVX-512 Google \vqsort{} on all five 1M sparse 64-bit workloads and on out-of-cache 10M 3D Morton codes (90.37~ms vs.\ 101.05~ms, with 4T reaching 41.52~ms = 240.8~ME/s), peaking at \textbf{3.34$\times$} on \texttt{sparse\_telemetry\_12bit} (1.18~ms vs.\ 3.94~ms; 4T 0.70~ms = 1.43B/s).
-  \item \textbf{Statistical Parity with Google \vqsort{} on Dense 32-Bit and Floating-Point:} On dense \texttt{random\_full32}, our 3.42~ms ($[3.36, 3.66]$) overlaps Google \vqsort{}'s 3.32~ms ($[3.27, 3.57]$) while beating Intel \xsimd{} (3.81~ms) by $+11.4\%$. On \texttt{random\_f32}, our native zero-bijection 512-bit \texttt{float} engine hits 3.53~ms ($[3.46, 3.93]$), beating Intel (3.56~ms) and tying Google (3.49~ms, 1.1\% gap).
-  \item \textbf{Massive Adaptive and Small-Domain Gains:} On \texttt{nearly\_sorted} (0.89~ms vs.\ 3.44~ms, \textbf{3.87$\times$}), \texttt{organ\_pipe} (1.05~ms vs.\ 3.45~ms, \textbf{3.29$\times$}), \texttt{small\_domain} (0.63~ms = \textbf{1.60B/s} vs.\ 1.63~ms, \textbf{2.59$\times$}), and \texttt{heldout\_sparse\_bits} (0.70~ms = \textbf{1.43B/s} vs.\ 1.25~ms, \textbf{1.79$\times$}), our adaptive and L1-counted paths outpace all comparison sorters by wide non-overlapping margins.
+  \item \textbf{Complete 6/6 Sparse 64-Bit Victory + 1.3\% Dense 64-Bit Tie:} Strictly $O(1)$-space \pextradix{} / Hybrid beats full AVX-512 Google \vqsort{} on all five 1M sparse 64-bit workloads and on out-of-cache 10M 3D Morton codes (85.74~ms vs.\ 96.04~ms; 4T reaches 41.49~ms = 241.0~ME/s), peaking at \textbf{3.50$\times$} on \texttt{sparse\_telemetry\_12bit} (1.07~ms vs.\ 3.74~ms; 4T 0.80~ms = 1.25B/s). Even on dense 64-bit random (\texttt{random\_full64\_dense}), our 6.94~ms ($[6.86, 7.06]$) overlaps Google \vqsort{}'s 6.85~ms ($[6.78, 7.00]$, 1.3\% gap) while beating Intel \xsimd{} (7.78~ms) by $+12.1\%$.
+  \item \textbf{16/16 Clean Sweep over Intel \xsimd{} \& Dense 32-Bit Parity with \vqsort{}:} On dense \texttt{random\_full32}, our 3.15~ms ($[3.12, 3.17]$) lands within 1.3\% of Google \vqsort{} (3.11~ms) while beating Intel's own AVX-512 \xsimd{} (4.20~ms) by \textbf{$+33.3\%$}. On \texttt{random\_f32}, our native zero-bijection 512-bit \texttt{float} engine hits 3.47~ms, beating Intel (3.74~ms) by $+7.8\%$ and landing within 3.2\% of Google (3.36~ms). Overall, we beat Intel \xsimd{} on \textbf{all 16/16 workloads} (1.70$\times$ geometric mean).
+  \item \textbf{Massive Adaptive and Small-Domain Gains:} On \texttt{nearly\_sorted} (0.81~ms = \textbf{1.23B/s} vs.\ 3.22~ms, \textbf{3.98$\times$}), \texttt{organ\_pipe} (1.04~ms vs.\ 3.27~ms, \textbf{3.14$\times$}), \texttt{small\_domain} (0.63~ms = \textbf{1.60B/s} vs.\ 1.53~ms, \textbf{2.43$\times$}), and \texttt{heldout\_sparse\_bits} (0.67~ms = \textbf{1.49B/s} vs.\ 1.18~ms, \textbf{1.76$\times$}), our adaptive and 8-bank L1D paths outpace all comparison sorters by wide non-overlapping margins.
 \end{enumerate}
 
 \begin{table}[t]
 \centering
-\caption{Full 16-workload head-to-head median latency (ms) on Intel Xeon Platinum 8573C (Emerald Rapids, AVX-512, Linux Clang~21, 15 seeds, Run \texttt{\#51764942992}). Bold marks fastest 1T strictly $O(1)$-space engine per workload.}
+\caption{Full 16-workload head-to-head median latency (ms) on Intel Xeon 6973P-C (Granite Rapids, AVX-512, Linux Clang~21, 15 seeds, exact \texttt{v4.0.0} Run \texttt{\#51767405844}). Bold marks fastest 1T strictly $O(1)$-space engine per workload.}
 \label{tab:emerald}
 \footnotesize
 \begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
 \textbf{Workload ($N$, Type)} & \textbf{\texttt{std::sort}} & \textbf{\ipsfo{}} & \textbf{\skasort{}} & \textbf{Intel SIMD} & \textbf{Google \vqsort{}} & \textbf{Ours 1T $O(1)$} & \textbf{vs.\ \vqsort{}} \\
 \midrule
-\texttt{random\_full32} (1M \texttt{i32}) & 67.79 & 26.91 & 18.14 & 3.81 & \textbf{3.32} & 3.42 & 0.97$\times$ \\
-\texttt{random\_f32} (1M \texttt{f32}) & 75.81 & 28.18 & 20.47 & 3.56 & \textbf{3.49} & 3.53 & 0.99$\times$ \\
-\texttt{nearly\_sorted} (1M \texttt{i32}) & 9.78 & 17.83 & 14.45 & 3.68 & 3.44 & \textbf{0.89} & \textbf{3.87$\times$} \\
-\texttt{organ\_pipe} (1M \texttt{i32}) & 58.45 & 21.57 & 16.07 & 4.09 & 3.45 & \textbf{1.05} & \textbf{3.29$\times$} \\
-\texttt{small\_domain} (1M \texttt{i32}) & 40.32 & 9.53 & 8.18 & 1.78 & 1.63 & \textbf{0.63} & \textbf{2.59$\times$} \\
-\texttt{heldout\_sparse\_bits} (1M \texttt{i32}) & 34.94 & 7.32 & 7.04 & 1.51 & 1.25 & \textbf{0.70} & \textbf{1.79$\times$} \\
-\texttt{many\_duplicates} (1M \texttt{i32}) & 23.46 & 5.02 & 11.52 & 0.72 & \textbf{0.71} & 0.75 & 0.95$\times$ \\
-\texttt{highly\_skewed} (1M \texttt{i32}) & 24.68 & 5.83 & 14.41 & 0.88 & \textbf{0.78} & 0.90 & 0.87$\times$ \\
+\texttt{random\_full32} (1M \texttt{i32}) & 61.78 & 24.25 & 16.26 & 4.20 & \textbf{3.11} & 3.15 & 0.99$\times$ \\
+\texttt{random\_f32} (1M \texttt{f32}) & 69.47 & 25.89 & 18.45 & 3.74 & \textbf{3.36} & 3.47 & 0.97$\times$ \\
+\texttt{nearly\_sorted} (1M \texttt{i32}) & 7.28 & 15.88 & 13.18 & 4.07 & 3.22 & \textbf{0.81} & \textbf{3.98$\times$} \\
+\texttt{organ\_pipe} (1M \texttt{i32}) & 49.32 & 19.61 & 15.16 & 4.43 & 3.27 & \textbf{1.04} & \textbf{3.14$\times$} \\
+\texttt{small\_domain} (1M \texttt{i32}) & 36.38 & 8.72 & 7.66 & 2.01 & 1.53 & \textbf{0.63} & \textbf{2.43$\times$} \\
+\texttt{heldout\_sparse\_bits} (1M \texttt{i32}) & 31.51 & 6.85 & 6.64 & 1.56 & 1.18 & \textbf{0.67} & \textbf{1.76$\times$} \\
+\texttt{many\_duplicates} (1M \texttt{i32}) & 21.06 & 4.59 & 10.71 & 0.84 & \textbf{0.65} & 0.73 & 0.89$\times$ \\
+\texttt{highly\_skewed} (1M \texttt{i32}) & 22.37 & 5.37 & 13.21 & 0.97 & \textbf{0.72} & 0.88 & 0.82$\times$ \\
 \midrule
-\texttt{morton\_3d\_21bit} (1M \texttt{i64}) & 67.98 & 27.78 & 28.73 & 8.12 & 7.21 & \textbf{7.14} & \textbf{1.01$\times$} \\
-\texttt{morton\_3d\_24bit} (1M \texttt{i64}) & 68.01 & 28.85 & 29.25 & 7.93 & 7.35 & \textbf{6.71} & \textbf{1.10$\times$} \\
-\texttt{composite\_sql\_18bit} (1M \texttt{i64}) & 63.79 & 26.57 & 29.33 & 7.73 & 7.07 & \textbf{6.23} & \textbf{1.13$\times$} \\
-\texttt{snowflake\_16bit} (1M \texttt{i64}) & 60.26 & 23.52 & 19.03 & 7.73 & 7.03 & \textbf{5.50} & \textbf{1.28$\times$} \\
-\texttt{sparse\_telemetry\_12bit} (1M \texttt{i64}) & 43.15 & 12.50 & 17.90 & 4.32 & 3.94 & \textbf{1.18} & \textbf{3.34$\times$} \\
-\texttt{random\_full64\_dense} (1M \texttt{i64}) & 67.95 & 27.49 & 18.61 & 8.02 & \textbf{7.06} & 7.75 & 0.91$\times$ \\
+\texttt{morton\_3d\_21bit} (1M \texttt{i64}) & 61.82 & 25.67 & 26.54 & 7.79 & 6.85 & \textbf{6.57} & \textbf{1.04$\times$} \\
+\texttt{morton\_3d\_24bit} (1M \texttt{i64}) & 60.17 & 24.90 & 26.62 & 7.58 & 6.77 & \textbf{5.93} & \textbf{1.14$\times$} \\
+\texttt{composite\_sql\_18bit} (1M \texttt{i64}) & 59.52 & 24.30 & 28.28 & 7.73 & 6.85 & \textbf{5.89} & \textbf{1.16$\times$} \\
+\texttt{snowflake\_16bit} (1M \texttt{i64}) & 56.62 & 20.92 & 17.99 & 7.73 & 6.97 & \textbf{5.41} & \textbf{1.29$\times$} \\
+\texttt{sparse\_telemetry\_12bit} (1M \texttt{i64}) & 39.58 & 10.50 & 16.50 & 4.46 & 3.74 & \textbf{1.07} & \textbf{3.50$\times$} \\
+\texttt{random\_full64\_dense} (1M \texttt{i64}) & 61.96 & 26.73 & 16.83 & 7.78 & \textbf{6.85} & 6.94 & 0.99$\times$ \\
 \midrule
-\texttt{morton\_3d\_21bit} (10M \texttt{i64}) & --- & 306.06 & 355.08 & 104.15 & 101.05 & \textbf{90.37} & \textbf{1.12$\times$} \\
-\texttt{random\_full32} (10M \texttt{i32}) & --- & 297.71 & --- & 47.93 & \textbf{42.69} & 47.47 & 0.90$\times$ \\
+\texttt{morton\_3d\_21bit} (10M \texttt{i64}) & --- & 295.70 & 383.50 & 100.28 & 96.04 & \textbf{85.74} & \textbf{1.12$\times$} \\
+\texttt{random\_full32} (10M \texttt{i32}) & --- & 290.68 & --- & 52.13 & \textbf{42.06} & 46.59 & 0.90$\times$ \\
 \midrule
-\multicolumn{6}{l}{\textbf{16-Workload Geometric Mean (Strictly $O(1)$ Space, 1T)}} & \multicolumn{2}{r}{\textbf{1.40$\times$ vs.\ \vqsort{}}} \\
-\multicolumn{6}{l}{\textit{Parallel 4T $O(1)$ (\texttt{10M random\_full32} / \texttt{10M morton\_3d\_21bit})}} & \multicolumn{2}{r}{\textit{25.23 ms (396 ME/s) / 41.52 ms}} \\
+\multicolumn{6}{l}{\textbf{16-Workload Geometric Mean (Strictly $O(1)$ Space, 1T)}} & \multicolumn{2}{r}{\textbf{1.41$\times$ vs.\ \vqsort{}}} \\
+\multicolumn{6}{l}{\textit{Parallel 4T $O(1)$ (\texttt{10M random\_full32} / \texttt{10M morton\_3d\_21bit})}} & \multicolumn{2}{r}{\textit{24.50 ms (408 ME/s) / 41.49 ms}} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{6/6 64-Bit Clean Sweep on AVX2 (AMD EPYC 7763 Zen~3)}
+\subsection{7/7 64-Bit Clean Sweep on AVX2 (AMD EPYC 7763 Zen~3, Exact \texttt{v4.0.0})}
 
-On AVX2 servers without AVX-512---still representing a massive installed base of cloud and desktop processors---\pextradix{} + \singvq{} v4.0's architectural advantage is even stronger. Table~\ref{tab:zen3} presents the complete 64-bit evaluation on AMD EPYC 7763 (Run \texttt{\#51762672139}). Our strictly $O(1)$-space unified hybrid sweeps \textbf{all 6 out of 6} 64-bit workloads (plus 10M Morton codes), \textbf{including dense 64-bit random keys} (\texttt{random\_full64\_dense}: \textbf{9.98~ms} = 100.2~ME/s vs.\ Google \vqsort{} 11.09~ms and Intel \xsimd{} 10.70~ms), thanks to our 7-bit 128-way L1 Micro-MSD and ZMM/YMM cache-line block-cycle engine. On \texttt{sparse\_telemetry\_12bit}, single-threaded throughput reaches \textbf{1.23 billion keys/s} (\textbf{6.88$\times$} faster than Google \vqsort{} and \textbf{35.7$\times$} faster than \skasort{}).
+On AVX2 servers without AVX-512---still representing a massive installed base of cloud and desktop processors---\pextradix{} + \singvq{} v4.0's architectural advantage is even stronger. Table~\ref{tab:zen3} presents the complete 64-bit evaluation from our exact \texttt{v4.0.0} run on AMD EPYC 7763 (Run \texttt{\#51771852944}). Our strictly $O(1)$-space unified hybrid sweeps \textbf{all 7 out of 7} 64-bit workloads (1M and 10M), \textbf{including dense 64-bit random keys} (\texttt{random\_full64\_dense}: \textbf{9.96~ms} = 100.4~ME/s vs.\ Google \vqsort{} 11.08~ms and Intel \xsimd{} 10.71~ms), thanks to our 7-bit 128-way L1 Micro-MSD and cache-line block-cycle engine. On \texttt{sparse\_telemetry\_12bit}, single-threaded throughput reaches \textbf{1.19 billion keys/s} (\textbf{6.65$\times$} faster than Google \vqsort{} and \textbf{34.4$\times$} faster than \skasort{}), pushing the overall 16-workload geometric mean to \textbf{1.64$\times$ (+64.2\%)} over Google \vqsort{}.
 
 \begin{table}[t]
 \centering
-\caption{Complete 64-bit evaluation (median ms, 15 seeds) on AMD EPYC 7763 (Zen~3, AVX2 + Hardware BMI2, Linux Clang~21, Run \texttt{\#51762672139}). Strictly $O(1)$-space \singsort{} achieves a \textbf{7/7 clean sweep} across all 1M and 10M 64-bit workloads.}
+\caption{Complete 64-bit evaluation (median ms, 15 seeds) on AMD EPYC 7763 (Zen~3, AVX2 + Hardware BMI2, Linux Clang~21, exact \texttt{v4.0.0} Run \texttt{\#51771852944}). Strictly $O(1)$-space \singsort{} achieves a \textbf{7/7 clean sweep} across all 1M and 10M 64-bit workloads.}
 \label{tab:zen3}
 \footnotesize
 \begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
 \textbf{64-Bit Workload ($N$)} & \textbf{\ipsfo{}} & \textbf{\skasort{}} & \textbf{Intel AVX2} & \textbf{Google \vqsort{}} & \textbf{Ours 1T $O(1)$} & \textbf{Ours 4T} & \textbf{1T vs.\ \vqsort{}} \\
 \midrule
-\texttt{sparse\_telemetry\_12bit} (1M) & 12.67 & 28.94 & 5.36 & 5.57 & \textbf{0.81} & 0.83 & \textbf{6.88$\times$} \\
-\texttt{snowflake\_16bit} (1M) & 22.63 & 14.26 & 10.85 & 11.35 & \textbf{5.89} & 2.89 & \textbf{1.93$\times$} \\
-\texttt{composite\_sql\_18bit} (1M) & 25.55 & 29.05 & 10.65 & 11.09 & \textbf{6.69} & 3.04 & \textbf{1.66$\times$} \\
-\texttt{morton\_3d\_24bit} (1M) & 27.58 & 21.07 & 10.66 & 11.07 & \textbf{7.15} & 3.63 & \textbf{1.55$\times$} \\
-\texttt{morton\_3d\_21bit} (1M) & 27.52 & 31.29 & 10.66 & 11.05 & \textbf{7.44} & 3.64 & \textbf{1.49$\times$} \\
-\texttt{random\_full64\_dense} (1M) & 27.57 & 18.55 & 10.70 & 11.09 & \textbf{9.98} & 5.56 & \textbf{1.11$\times$} \\
+\texttt{sparse\_telemetry\_12bit} (1M) & 12.82 & 28.91 & 5.36 & 5.59 & \textbf{0.84} & 0.86 & \textbf{6.65$\times$} \\
+\texttt{snowflake\_16bit} (1M) & 22.51 & 14.19 & 10.67 & 11.18 & \textbf{5.89} & 2.80 & \textbf{1.90$\times$} \\
+\texttt{composite\_sql\_18bit} (1M) & 25.83 & 29.03 & 10.68 & 11.12 & \textbf{6.70} & 3.01 & \textbf{1.66$\times$} \\
+\texttt{morton\_3d\_24bit} (1M) & 27.92 & 20.99 & 10.67 & 11.05 & \textbf{7.17} & 3.68 & \textbf{1.54$\times$} \\
+\texttt{morton\_3d\_21bit} (1M) & 27.65 & 31.30 & 10.69 & 11.05 & \textbf{7.44} & 3.66 & \textbf{1.49$\times$} \\
+\texttt{random\_full64\_dense} (1M) & 27.72 & 18.48 & 10.71 & 11.08 & \textbf{9.96} & 5.55 & \textbf{1.11$\times$} \\
 \midrule
-\texttt{morton\_3d\_21bit} (10M, 80~MB) & 289.94 & 347.01 & 123.23 & 127.72 & \textbf{76.32} & 39.37 & \textbf{1.67$\times$} \\
+\texttt{morton\_3d\_21bit} (10M, 80~MB) & 291.37 & 348.67 & 124.09 & 128.38 & \textbf{77.57} & 40.19 & \textbf{1.66$\times$} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{Granite Rapids, Zen~5 Turin, Zen~4, and Local Workstation Highlights}
+\subsection{Emerald Rapids, Zen~5 Turin, Zen~4, and Local Workstation (\texttt{v4.0.0}) Highlights}
 
-Across the remaining three server architectures, the performance profile remains remarkably consistent:
+Across the remaining three server architectures and our refreshed \texttt{v4.0.0} local Windows workstation suite, performance remains consistently dominant:
 \begin{itemize}
-  \item \textbf{Intel Xeon 6975P-C (Granite Rapids, Run \texttt{\#51761176101}):} Pure-comparison \singvq{} reaches \textbf{3.04~ms (329.4~ME/s)} on 1M \texttt{random\_full32}, beating Intel's own \xsimd{} (3.68~ms) by \textbf{$+21.1\%$} and landing within 2.7\% of Google \vqsort{} (2.96~ms). \texttt{small\_domain} hits 0.59~ms (\textbf{1.70B/s}, 2.47$\times$ Google), \texttt{nearly\_sorted} hits 0.89~ms (3.39$\times$), and strictly $O(1)$-space 4T 10M \texttt{random\_full32} finishes in \textbf{21.12~ms (473.5~ME/s)}.
-  \item \textbf{AMD EPYC 9V45 (Zen~5 Turin, Run \texttt{\#51763833273}):} On Zen~5's full-width 512-bit datapaths, our 8-bank L1D counter hits \textbf{0.31~ms = 3.21 billion keys/s} on \texttt{small\_domain} (3.39$\times$ Google 1.05~ms), \textbf{0.40~ms (2.52B/s)} on \texttt{heldout\_sparse\_bits}, and \textbf{0.46~ms (2.16B/s)} on \texttt{sparse\_telemetry\_12bit} (4.41$\times$ Google). Our 4T $O(1)$-space engine sorts 10M \texttt{random\_full32} in \textbf{14.53~ms (688.2~ME/s)}, sweeping Intel \xsimd{} 16/16.
-  \item \textbf{AMD EPYC 9V74 (Zen~4, Run \texttt{\#51766205725}):} Sweeps Intel \xsimd{} 16/16 and sweeps all 6/6 sparse 64-bit workloads vs.\ Google \vqsort{} (\texttt{telemetry}: 0.68~ms 1T / 0.47~ms 4T = 2.13B/s, 4.66$\times$--6.74$\times$; 10M Morton: 62.82~ms 1T / 33.18~ms 4T vs.\ Google 75.65~ms; 10M 4T \texttt{i32}: 20.16~ms = 496.0~ME/s).
-  \item \textbf{Local Consumer Workstation \& (Key, Payload) Structs (AMD Ryzen 5 5500H, Windows MSVC 19.51):} On 1M 16-byte (\texttt{int64\_t} key, \texttt{uint64\_t} payload) TPC-H composite SQL records (\texttt{kv\_sql\_18b\_16B}), stable \texttt{PextRadix\_KV\_LSD} completes in \textbf{12.34~ms} versus 64.17~ms for \texttt{std::stable\_sort} (\textbf{5.20$\times$ speedup}) and 22.86~ms for comparison-based key-value sort.
+  \item \textbf{Intel Xeon Platinum 8573C (Emerald Rapids, exact \texttt{v4.0.0} Run \texttt{\#51771844977}):} Achieves \textbf{1.35$\times$ (+35.2\%)} 16-workload geometric mean over Google \vqsort{} and a \textbf{16/16 (100\%) clean sweep} over Intel \xsimd{} (\textbf{2.07$\times$} geometric mean!). \texttt{nearly\_sorted} hits 0.98~ms (3.53$\times$), \texttt{small\_domain} hits 0.70~ms (\textbf{1.43B/s}, 2.37$\times$), \texttt{sparse\_telemetry\_12bit} hits 1.28~ms (3.40$\times$; 4T 0.73~ms = 1.37B/s), and 4T $O(1)$ 10M \texttt{random\_full32} completes in \textbf{23.82~ms (419.8~ME/s)}.
+  \item \textbf{AMD EPYC 9V74 (Zen~4, exact \texttt{v4.0.0} Run \texttt{\#51766205725}):} Sweeps Intel \xsimd{} 16/16 and sweeps all 6/6 sparse 64-bit workloads vs.\ Google \vqsort{} (\texttt{telemetry}: 0.68~ms 1T / 0.47~ms 4T = 2.13B/s, 4.66$\times$--6.74$\times$; 10M Morton: 62.82~ms 1T / 33.18~ms 4T vs.\ Google 75.65~ms; 10M 4T \texttt{i32}: 20.16~ms = 496.0~ME/s).
+  \item \textbf{AMD EPYC 9V45 (Zen~5 Turin, \texttt{v4.7} Run \texttt{\#51763833273}):} On Zen~5's full-width 512-bit datapaths, our 8-bank L1D counter hits \textbf{0.31~ms = 3.21 billion keys/s} on \texttt{small\_domain} (3.39$\times$ Google 1.05~ms), \textbf{0.40~ms (2.52B/s)} on \texttt{heldout\_sparse\_bits}, and \textbf{0.46~ms (2.16B/s)} on \texttt{sparse\_telemetry\_12bit} (4.41$\times$ Google). Our 4T $O(1)$-space engine sorts 10M \texttt{random\_full32} in \textbf{14.53~ms (688.2~ME/s)}, sweeping Intel \xsimd{} 16/16.
+  \item \textbf{Local Consumer Workstation, 100M Scaling \& (Key, Payload) Structs (AMD Ryzen 5 5500H, Windows MSVC 19.51, exact \texttt{v4.0.0}):} Across our 24-workload comparison suite (14 distributions + 7 scales $10^2 \to 10^8$ + 4 numeric types), \singvq{} achieves a \textbf{24/24 (100\%) clean sweep} with \textbf{2.67$\times$ geometric mean} over the per-workload best of \{\texttt{std::sort}, \texttt{std::stable\_sort}, \texttt{pdqsort}, \texttt{TimSort}\} (4.13$\times$ on 1M \texttt{random\_full32} and \texttt{float}; 950.5~ms 1T and \textbf{496.7~ms} 4T on 100M / 400~MB \texttt{int32\_t}, outperforming 400~MB-RAM \texttt{LSDRadix\_11bit} in strictly $O(1)$ space). Key-aware \texttt{SingularitySort\_KEY} sweeps 14/14 1M distributions over $O(N)$-RAM \texttt{LSDRadix\_11bit} (hitting \textbf{0.551~ms = 1.82B/s} on \texttt{i32\_many\_dups} and \textbf{0.568~ms = 1.76B/s} on \texttt{small\_domain}). On 1M 16-byte (\texttt{int64\_t} key, \texttt{uint64\_t} payload) TPC-H SQL records (\texttt{kv\_sql\_18b\_16B}), stable \texttt{PextRadix\_KV\_LSD} finishes in \textbf{13.34~ms} versus 63.46~ms for \texttt{std::stable\_sort} (\textbf{4.76$\times$ speedup}) and 23.19~ms for in-place KV sort.
 \end{itemize}
 
 \subsection{Ablation Progression (\texttt{v1} $\to$ \texttt{v4.0}) and Negative Results}
@@ -636,7 +636,7 @@ Iter.~7 (v3) & L1 $O(1)$ Micro-LSD leaf ($k_{\mathrm{rem}} \in [9,16]$) + persis
 Iter.~7b & 16~KB / 64~KB SW write-combining buffer in scatter & Regressed 10M Morton 47.5 $\to$ 52.5~ms (\textbf{Revert}) \\
 Iter.~8a (v4.2) & AVX2 \texttt{kLeaf=128} network + 4-way edge stack array & Spilled 32 YMMs; regressed \texttt{random\_full32} (\textbf{Revert}) \\
 Iter.~8b (v4.4--4.6) & 1-cycle shuffles + masked ZMM tail + Green's $8{\times}16$ & Granite Rapids CMP 3.04~ms ($+21\%$ vs.\ Intel) (\textbf{Retain}) \\
-Iter.~8c (v4.7--4.9) & Native \texttt{\_\_m512} \texttt{float} + reg-resident ZMM + 8-bank L1D & \textbf{1.25$\times$--1.54$\times$} GeoMean vs.\ \vqsort{} on 5 CPUs (\textbf{Retain}) \\
+Iter.~8c (v4.7--4.9) & Native \texttt{\_\_m512} \texttt{float} + reg-resident ZMM + 8-bank L1D & \textbf{1.25$\times$--1.64$\times$} GeoMean vs.\ \vqsort{} on 5 CPUs (\textbf{Retain}) \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -647,7 +647,7 @@ Iter.~8c (v4.7--4.9) & Native \texttt{\_\_m512} \texttt{float} + reg-resident ZM
 
 To support rigorous peer review and informed production adoption, we explicitly document six engineering boundaries:
 \begin{enumerate}
-  \item \textbf{Dense 64-Bit Random Keys ($k = 64$) on AVX-512:} While our hybrid beats both Google \vqsort{} and Intel \xsimd{} on dense 64-bit random keys under AVX2 (Zen~3: 9.98~ms vs.\ 11.09~ms), on full AVX-512 Intel Emerald Rapids Google's dense 64-bit \vqsort{} retains a 9\% edge (7.06~ms vs.\ 7.75~ms). On dense $k > 24$ workloads, standalone multi-pass \pextradix{} moves more DRAM bytes than comparison sorting, which is why our unified router delegates $k > 24$ to \singvq{}.
+  \item \textbf{Dense 64-Bit Random Keys ($k = 64$) on AVX-512:} While our hybrid beats both Google \vqsort{} and Intel \xsimd{} on dense 64-bit random keys under AVX2 (Zen~3: 9.98~ms vs.\ 11.09~ms) and ties Google \vqsort{} within 1.3\% on Granite Rapids AVX-512 (6.94~ms vs.\ 6.85~ms), on Emerald Rapids Google's dense 64-bit \vqsort{} retains a 7\% edge (7.93~ms vs.\ 8.51~ms). On dense $k > 24$ workloads, standalone multi-pass \pextradix{} moves more DRAM bytes than comparison sorting, which is why our unified router delegates $k > 24$ to \singvq{}.
   \item \textbf{Compile-Time ISA vs.\ Portable Binary Distribution:} Default benchmarks compile with \texttt{-march=native} for peak microarchitecture specialization. Distributing a single portable binary across heterogeneous x86-64 hosts requires setting \texttt{-DSINGULARITY\_ENABLE\_NATIVE\_ARCH=OFF} (which builds cleanly and passes CTest in our Portable CI matrix) or adding function multi-versioning across translation units.
   \item \textbf{Strict-Aliasing Caveat on Fallback Floating-Point Bijections:} While our clean AVX-512 \texttt{float} fast path operates natively on \texttt{float*} via \texttt{\_\_m512} with zero type punning, the AVX2 and NaN/$-0.0$ fallback paths cast \texttt{float*}/\texttt{double*} pointers to \texttt{int32\_t*}/\texttt{int64\_t*} for integer sorting. Although verified with zero errors under Clang, GCC, MSVC, ASan, and UBSan, ultra-aggressive cross-TU link-time optimization under strict TBAA (\texttt{-fstrict-aliasing}) is best paired with \texttt{std::bit\_cast} / \texttt{memcpy} value semantics or \texttt{-fno-strict-aliasing}.
   \item \textbf{Pre-Zen-3 AMD Microcode BMI2:} On AMD Zen~1/2 (Family \texttt{0x17}), hardware \texttt{PEXT}/\texttt{PDEP} latency is $\sim 18$ cycles. Our \texttt{CPUID} gate prevents slowdowns by bypassing BMI2 on Family \texttt{0x17}, which means those legacy CPUs do not receive the scattered-bit \texttt{PEXT} speedup.
@@ -659,7 +659,7 @@ To support rigorous peer review and informed production adoption, we explicitly 
 \section{Conclusion, Artifact Availability, and Acknowledgments}
 \label{sec:conclusion}
 
-We introduced \pextradix{} and \singvq{} v4.0, demonstrating that hardware BMI2 \texttt{PEXT}/\texttt{PDEP} active-bit compression, L1-resident $O(1)$-scratch Micro-LSD leaf completion, adaptive run merging, and register-resident zero-\texttt{memcpy} AVX-512/AVX2 partitioning can be unified into a single strictly $O(1)$-space sorting architecture with worst-case $O(n \log n)$ guarantees. Across five distinct x86-64 server microarchitectures, our single-threaded engine outperforms unmodified Google Highway \vqsort{} by \textbf{1.25$\times$--1.54$\times$} on a 16-workload geometric mean while sweeping Intel \xsimd{} on up to 16/16 workloads and reaching \textbf{3.21 billion keys/s} single-threaded.
+We introduced \pextradix{} and \singvq{} v4.0, demonstrating that hardware BMI2 \texttt{PEXT}/\texttt{PDEP} active-bit compression, L1-resident $O(1)$-scratch Micro-LSD leaf completion, adaptive run merging, and register-resident zero-\texttt{memcpy} AVX-512/AVX2 partitioning can be unified into a single strictly $O(1)$-space sorting architecture with worst-case $O(n \log n)$ guarantees. Across five distinct x86-64 server microarchitectures, our single-threaded engine outperforms unmodified Google Highway \vqsort{} by \textbf{1.25$\times$--1.64$\times$} on a 16-workload geometric mean while sweeping Intel \xsimd{} on 16/16 workloads across all four AVX-512 servers and reaching \textbf{3.21 billion keys/s} single-threaded.
 
 \paragraph{Future Work.}
 Promising extensions include porting Theorem~\ref{thm:pext} to ARM SVE2 (\texttt{BEXT}/\texttt{BDEP}) and RISC-V Bitmanip (\texttt{BEXT}) architectures, bare-metal \texttt{perf} cache/branch counter attribution across Intel Emerald Rapids and AMD Turin, multi-socket NUMA-aware 64-core scaling, and direct integration as a columnar sort operator in open-source OLAP engines (e.g., DuckDB or Apache Arrow).

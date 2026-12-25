@@ -1,0 +1,297 @@
+mode,type,distribution,n,tier,algorithm,aux_space,median_ms,iqr_ms,min_ms,cycles_per_elem,me_per_sec,verified
+phase5_initial,int32,random_full32,1000000,CMP,std::sort,O(log N),60.941900,0.433400,60.743200,200.727049,16.409072,1
+phase5_initial,int32,random_full32,1000000,CMP,std::stable_sort,O(N),58.871700,2.039700,58.255300,193.909782,16.986090,1
+phase5_initial,int32,random_full32,1000000,CMP,pdqsort,O(log N),27.453400,0.456800,27.039100,90.424818,36.425361,1
+phase5_initial,int32,random_full32,1000000,CMP,TimSort,O(N),88.790300,1.187800,87.768600,292.452072,11.262492,1
+phase5_initial,int32,random_full32,1000000,CMP,C01_VxQuickSort,O(log N),15.760400,0.361700,15.520500,51.911178,63.450166,1
+phase5_initial,int32,random_full32,1000000,CMP,C02_EytzingerVx,O(N),15.814600,0.463200,15.645200,52.089642,63.232709,1
+phase5_initial,int32,random_full32,1000000,KEY,LSDRadix_11bit,O(N),7.882200,2.004300,6.624600,25.964004,126.868133,1
+phase5_initial,int32,random_full32,1000000,KEY,MSDSkaSort,O(1),17.373200,0.156100,17.202800,57.222825,57.559920,1
+phase5_initial,int32,random_full32,1000000,KEY,C03_EntroSort,O(1),11.437200,0.428400,11.061200,37.672008,87.433987,1
+phase5_initial,int32,random_full32,1000000,CMP,Final_SingularityCMP,O(log N),6.655000,0.100100,6.543800,21.921570,150.262960,1
+phase5_initial,int32,random_full32,1000000,KEY,Final_SingularityKEY,O(1),5.779400,0.113500,5.761900,19.036182,173.028342,1
+phase5_initial,int32,random_full32,1000000,PAR,Final_ParallelCMP_4T,O(N),3.656100,0.199600,3.399700,12.042605,273.515495,1
+phase5_initial,int32,random_full32,1000000,PAR,Final_ParallelKEY_4T,O(N),3.955600,0.830900,3.676300,13.029056,252.806148,1
+phase5_initial,int32,sorted,1000000,CMP,std::sort,O(log N),8.936200,0.195700,8.832000,29.433723,111.904389,1
+phase5_initial,int32,sorted,1000000,CMP,std::stable_sort,O(N),5.642600,0.551600,5.439400,18.586128,177.223266,1
+phase5_initial,int32,sorted,1000000,CMP,pdqsort,O(log N),0.822400,0.058300,0.777600,2.709234,1215.953307,1
+phase5_initial,int32,sorted,1000000,CMP,TimSort,O(N),0.516500,0.007200,0.504400,1.701117,1936.108422,1
+phase5_initial,int32,sorted,1000000,CMP,C01_VxQuickSort,O(log N),0.188900,0.101700,0.174500,0.622479,5293.806247,1
+phase5_initial,int32,sorted,1000000,CMP,C02_EytzingerVx,O(N),0.173900,0.014700,0.172100,0.572814,5750.431282,1
+phase5_initial,int32,sorted,1000000,KEY,LSDRadix_11bit,O(N),7.156500,0.744900,6.747000,23.580942,139.733110,1
+phase5_initial,int32,sorted,1000000,KEY,MSDSkaSort,O(1),5.426500,0.361600,5.201100,17.874120,184.280844,1
+phase5_initial,int32,sorted,1000000,KEY,C03_EntroSort,O(1),0.172400,0.007600,0.169100,0.567996,5800.464037,1
+phase5_initial,int32,sorted,1000000,CMP,Final_SingularityCMP,O(log N),0.171500,0.006800,0.170000,0.565191,5830.903790,1
+phase5_initial,int32,sorted,1000000,KEY,Final_SingularityKEY,O(1),0.193100,0.057500,0.169600,0.636240,5178.663905,1
+phase5_initial,int32,sorted,1000000,PAR,Final_ParallelCMP_4T,O(N),0.188600,0.071000,0.173100,0.621885,5302.226935,1
+phase5_initial,int32,sorted,1000000,PAR,Final_ParallelKEY_4T,O(N),0.173800,0.005800,0.171300,0.572649,5753.739931,1
+phase5_initial,int32,reverse_sorted,1000000,CMP,std::sort,O(log N),10.561100,0.267100,10.250700,34.790448,94.687106,1
+phase5_initial,int32,reverse_sorted,1000000,CMP,std::stable_sort,O(N),12.117700,0.333100,11.936500,39.912708,82.523911,1
+phase5_initial,int32,reverse_sorted,1000000,CMP,pdqsort,O(log N),1.454000,0.128600,1.396600,4.789224,687.757909,1
+phase5_initial,int32,reverse_sorted,1000000,CMP,TimSort,O(N),0.399400,0.032400,0.380700,1.315809,2503.755633,1
+phase5_initial,int32,reverse_sorted,1000000,CMP,C01_VxQuickSort,O(log N),0.232500,0.009600,0.230000,0.766029,4301.075269,1
+phase5_initial,int32,reverse_sorted,1000000,CMP,C02_EytzingerVx,O(N),0.257100,0.063700,0.244300,0.846846,3889.537145,1
+phase5_initial,int32,reverse_sorted,1000000,KEY,LSDRadix_11bit,O(N),7.257600,0.516800,7.108200,23.905299,137.786596,1
+phase5_initial,int32,reverse_sorted,1000000,KEY,MSDSkaSort,O(1),11.143000,0.266100,10.840400,36.702303,89.742439,1
+phase5_initial,int32,reverse_sorted,1000000,KEY,C03_EntroSort,O(1),0.237500,0.013600,0.232300,0.782397,4210.526316,1
+phase5_initial,int32,reverse_sorted,1000000,CMP,Final_SingularityCMP,O(log N),0.228700,0.012300,0.222900,0.753192,4372.540446,1
+phase5_initial,int32,reverse_sorted,1000000,KEY,Final_SingularityKEY,O(1),0.258300,0.052800,0.230000,0.851037,3871.467286,1
+phase5_initial,int32,reverse_sorted,1000000,PAR,Final_ParallelCMP_4T,O(N),0.234300,0.039600,0.220600,0.771936,4268.032437,1
+phase5_initial,int32,reverse_sorted,1000000,PAR,Final_ParallelKEY_4T,O(N),0.246700,0.033900,0.224200,0.813021,4053.506283,1
+phase5_initial,int32,nearly_sorted,1000000,CMP,std::sort,O(log N),9.204200,0.404500,9.002700,30.316440,108.646053,1
+phase5_initial,int32,nearly_sorted,1000000,CMP,std::stable_sort,O(N),6.031200,0.456600,5.875500,19.865571,165.804483,1
+phase5_initial,int32,nearly_sorted,1000000,CMP,pdqsort,O(log N),5.696400,0.332000,5.568100,18.762546,175.549470,1
+phase5_initial,int32,nearly_sorted,1000000,CMP,TimSort,O(N),2.381400,0.099900,2.328200,7.844001,419.921055,1
+phase5_initial,int32,nearly_sorted,1000000,CMP,C01_VxQuickSort,O(log N),9.907000,0.241900,9.784300,32.634261,100.938730,1
+phase5_initial,int32,nearly_sorted,1000000,CMP,C02_EytzingerVx,O(N),11.230600,0.202900,11.121100,36.991119,89.042438,1
+phase5_initial,int32,nearly_sorted,1000000,KEY,LSDRadix_11bit,O(N),6.419700,0.274700,6.196100,21.153462,155.770519,1
+phase5_initial,int32,nearly_sorted,1000000,KEY,MSDSkaSort,O(1),5.090900,0.269600,4.921700,16.767993,196.428922,1
+phase5_initial,int32,nearly_sorted,1000000,KEY,C03_EntroSort,O(1),4.294000,0.182000,4.217800,14.143635,232.883093,1
+phase5_initial,int32,nearly_sorted,1000000,CMP,Final_SingularityCMP,O(log N),1.025100,0.027400,1.018900,3.376461,975.514584,1
+phase5_initial,int32,nearly_sorted,1000000,KEY,Final_SingularityKEY,O(1),1.019600,0.031900,1.017000,3.358410,980.776775,1
+phase5_initial,int32,nearly_sorted,1000000,PAR,Final_ParallelCMP_4T,O(N),1.032500,0.019500,1.019500,3.403950,968.523002,1
+phase5_initial,int32,nearly_sorted,1000000,PAR,Final_ParallelKEY_4T,O(N),1.041400,0.067900,1.017300,3.430317,960.245823,1
+phase5_initial,int32,many_duplicates,1000000,CMP,std::sort,O(log N),11.376000,0.122100,11.292000,37.469718,87.904360,1
+phase5_initial,int32,many_duplicates,1000000,CMP,std::stable_sort,O(N),23.393200,0.080600,23.339800,77.051007,42.747465,1
+phase5_initial,int32,many_duplicates,1000000,CMP,pdqsort,O(log N),3.858100,0.103600,3.795800,12.707904,259.194941,1
+phase5_initial,int32,many_duplicates,1000000,CMP,TimSort,O(N),44.811200,12.122700,40.241000,147.596394,22.315850,1
+phase5_initial,int32,many_duplicates,1000000,CMP,C01_VxQuickSort,O(log N),3.383800,0.148000,3.340300,11.145486,295.525740,1
+phase5_initial,int32,many_duplicates,1000000,CMP,C02_EytzingerVx,O(N),3.474700,0.101700,3.375900,11.444895,287.794630,1
+phase5_initial,int32,many_duplicates,1000000,KEY,LSDRadix_11bit,O(N),5.791300,0.214800,5.599400,19.075618,172.672802,1
+phase5_initial,int32,many_duplicates,1000000,KEY,MSDSkaSort,O(1),14.236400,0.080300,14.127900,46.891152,70.242477,1
+phase5_initial,int32,many_duplicates,1000000,KEY,C03_EntroSort,O(1),14.577800,0.311600,14.279300,48.015759,68.597456,1
+phase5_initial,int32,many_duplicates,1000000,CMP,Final_SingularityCMP,O(log N),1.229200,0.034900,1.195000,4.049826,813.537260,1
+phase5_initial,int32,many_duplicates,1000000,KEY,Final_SingularityKEY,O(1),1.755500,0.053000,1.738700,5.782260,569.638280,1
+phase5_initial,int32,many_duplicates,1000000,PAR,Final_ParallelCMP_4T,O(N),2.250700,0.444400,1.847700,7.414041,444.306216,1
+phase5_initial,int32,many_duplicates,1000000,PAR,Final_ParallelKEY_4T,O(N),2.174000,0.445100,1.851800,7.163607,459.981601,1
+phase5_initial,int32,all_equal,1000000,CMP,std::sort,O(log N),0.400100,0.007800,0.399800,1.319142,2499.375156,1
+phase5_initial,int32,all_equal,1000000,CMP,std::stable_sort,O(N),5.689900,0.299000,5.598700,18.741228,175.750013,1
+phase5_initial,int32,all_equal,1000000,CMP,pdqsort,O(log N),0.555500,0.066500,0.537300,1.830081,1800.180018,1
+phase5_initial,int32,all_equal,1000000,CMP,TimSort,O(N),0.523400,0.006800,0.520000,1.724382,1910.584639,1
+phase5_initial,int32,all_equal,1000000,CMP,C01_VxQuickSort,O(log N),0.176800,0.005700,0.174200,0.582516,5656.108597,1
+phase5_initial,int32,all_equal,1000000,CMP,C02_EytzingerVx,O(N),0.225400,0.050000,0.191100,0.742731,4436.557232,1
+phase5_initial,int32,all_equal,1000000,KEY,LSDRadix_11bit,O(N),0.781200,0.010700,0.765700,2.573043,1280.081925,1
+phase5_initial,int32,all_equal,1000000,KEY,MSDSkaSort,O(1),2.026900,0.042700,1.959000,6.676263,493.364251,1
+phase5_initial,int32,all_equal,1000000,KEY,C03_EntroSort,O(1),0.180600,0.071600,0.174800,0.599775,5537.098560,1
+phase5_initial,int32,all_equal,1000000,CMP,Final_SingularityCMP,O(log N),0.176700,0.017600,0.173800,0.582054,5659.309564,1
+phase5_initial,int32,all_equal,1000000,KEY,Final_SingularityKEY,O(1),0.175900,0.008600,0.174600,0.579546,5685.048323,1
+phase5_initial,int32,all_equal,1000000,PAR,Final_ParallelCMP_4T,O(N),0.176500,0.002100,0.173400,0.581526,5665.722380,1
+phase5_initial,int32,all_equal,1000000,PAR,Final_ParallelKEY_4T,O(N),0.231400,0.044300,0.191700,0.763587,4321.521175,1
+phase5_initial,int32,small_domain,1000000,CMP,std::sort,O(log N),30.110200,1.189700,29.270700,99.175397,33.211337,1
+phase5_initial,int32,small_domain,1000000,CMP,std::stable_sort,O(N),40.377100,1.075200,39.071000,132.991348,24.766514,1
+phase5_initial,int32,small_domain,1000000,CMP,pdqsort,O(log N),8.315300,0.294300,8.043100,27.388548,120.260243,1
+phase5_initial,int32,small_domain,1000000,CMP,TimSort,O(N),65.303800,0.602100,65.012400,215.095419,15.313045,1
+phase5_initial,int32,small_domain,1000000,CMP,C01_VxQuickSort,O(log N),7.720800,0.068500,7.661600,25.431813,129.520257,1
+phase5_initial,int32,small_domain,1000000,CMP,C02_EytzingerVx,O(N),7.670900,0.149600,7.433300,25.268001,130.362800,1
+phase5_initial,int32,small_domain,1000000,KEY,LSDRadix_11bit,O(N),5.861400,0.502100,5.646600,19.306105,170.607705,1
+phase5_initial,int32,small_domain,1000000,KEY,MSDSkaSort,O(1),15.197300,0.160100,15.133100,50.056281,65.801162,1
+phase5_initial,int32,small_domain,1000000,KEY,C03_EntroSort,O(1),15.519000,0.883600,15.376000,51.115944,64.437142,1
+phase5_initial,int32,small_domain,1000000,CMP,Final_SingularityCMP,O(log N),2.602900,0.205800,2.561800,8.573796,384.186868,1
+phase5_initial,int32,small_domain,1000000,KEY,Final_SingularityKEY,O(1),0.568400,0.036300,0.552700,1.872321,1759.324419,1
+phase5_initial,int32,small_domain,1000000,PAR,Final_ParallelCMP_4T,O(N),2.951500,0.461500,2.800100,9.722988,338.810774,1
+phase5_initial,int32,small_domain,1000000,PAR,Final_ParallelKEY_4T,O(N),2.335800,0.617800,2.005400,7.694779,428.118846,1
+phase5_initial,int32,uniform_1e9,1000000,CMP,std::sort,O(log N),61.037900,1.477100,60.464200,201.043689,16.383264,1
+phase5_initial,int32,uniform_1e9,1000000,CMP,std::stable_sort,O(N),60.473600,7.399600,59.184700,199.184140,16.536141,1
+phase5_initial,int32,uniform_1e9,1000000,CMP,pdqsort,O(log N),27.829100,0.694300,27.308500,91.662153,35.933609,1
+phase5_initial,int32,uniform_1e9,1000000,CMP,TimSort,O(N),92.102000,1.054800,90.906800,303.360420,10.857528,1
+phase5_initial,int32,uniform_1e9,1000000,CMP,C01_VxQuickSort,O(log N),16.099300,0.379300,15.869300,53.027337,62.114502,1
+phase5_initial,int32,uniform_1e9,1000000,CMP,C02_EytzingerVx,O(N),16.182600,0.174000,16.074600,53.302590,61.794767,1
+phase5_initial,int32,uniform_1e9,1000000,KEY,LSDRadix_11bit,O(N),8.812800,0.827600,7.602000,29.033400,113.471314,1
+phase5_initial,int32,uniform_1e9,1000000,KEY,MSDSkaSort,O(1),22.010400,0.744300,21.575600,72.497205,45.433068,1
+phase5_initial,int32,uniform_1e9,1000000,KEY,C03_EntroSort,O(1),11.594000,0.646500,11.305600,38.188194,86.251509,1
+phase5_initial,int32,uniform_1e9,1000000,CMP,Final_SingularityCMP,O(log N),6.693400,0.261500,6.476700,22.049415,149.400902,1
+phase5_initial,int32,uniform_1e9,1000000,KEY,Final_SingularityKEY,O(1),6.329200,0.176000,6.142000,20.849862,157.997851,1
+phase5_initial,int32,uniform_1e9,1000000,PAR,Final_ParallelCMP_4T,O(N),3.626500,0.174000,3.341600,11.945009,275.747966,1
+phase5_initial,int32,uniform_1e9,1000000,PAR,Final_ParallelKEY_4T,O(N),4.314400,0.556100,4.006800,14.210724,231.781940,1
+phase5_initial,int32,highly_skewed,1000000,CMP,std::sort,O(log N),12.568900,0.408600,12.313800,41.399028,79.561457,1
+phase5_initial,int32,highly_skewed,1000000,CMP,std::stable_sort,O(N),25.531200,0.469000,25.094800,84.094230,39.167763,1
+phase5_initial,int32,highly_skewed,1000000,CMP,pdqsort,O(log N),5.143000,0.056300,5.021800,16.939758,194.439043,1
+phase5_initial,int32,highly_skewed,1000000,CMP,TimSort,O(N),42.963000,1.046900,42.587200,141.516771,23.275842,1
+phase5_initial,int32,highly_skewed,1000000,CMP,C01_VxQuickSort,O(log N),3.547500,0.173000,3.511200,11.684871,281.888654,1
+phase5_initial,int32,highly_skewed,1000000,CMP,C02_EytzingerVx,O(N),5.282300,0.340500,4.888100,17.398953,189.311474,1
+phase5_initial,int32,highly_skewed,1000000,KEY,LSDRadix_11bit,O(N),5.829500,0.429800,5.591300,19.202667,171.541299,1
+phase5_initial,int32,highly_skewed,1000000,KEY,MSDSkaSort,O(1),11.406600,0.439100,11.238400,37.570599,87.668543,1
+phase5_initial,int32,highly_skewed,1000000,KEY,C03_EntroSort,O(1),11.726800,0.158100,11.403400,38.625642,85.274755,1
+phase5_initial,int32,highly_skewed,1000000,CMP,Final_SingularityCMP,O(log N),1.415300,0.098200,1.360700,4.661679,706.563979,1
+phase5_initial,int32,highly_skewed,1000000,KEY,Final_SingularityKEY,O(1),1.375600,0.132000,1.347200,4.530999,726.955510,1
+phase5_initial,int32,highly_skewed,1000000,PAR,Final_ParallelCMP_4T,O(N),2.081000,0.177100,2.008400,6.854529,480.538203,1
+phase5_initial,int32,highly_skewed,1000000,PAR,Final_ParallelKEY_4T,O(N),2.092200,0.386000,1.874600,6.891706,477.965778,1
+phase5_initial,int32,organ_pipe,1000000,CMP,std::sort,O(log N),25.282000,0.239600,25.175200,83.272827,39.553833,1
+phase5_initial,int32,organ_pipe,1000000,CMP,std::stable_sort,O(N),9.877400,0.442700,9.588900,32.533842,101.241217,1
+phase5_initial,int32,organ_pipe,1000000,CMP,pdqsort,O(log N),24.362300,0.589500,24.128800,80.243460,41.047028,1
+phase5_initial,int32,organ_pipe,1000000,CMP,TimSort,O(N),1.498800,0.067300,1.453200,4.936932,667.200427,1
+phase5_initial,int32,organ_pipe,1000000,CMP,C01_VxQuickSort,O(log N),12.586400,0.267800,12.311800,41.456811,79.450836,1
+phase5_initial,int32,organ_pipe,1000000,CMP,C02_EytzingerVx,O(N),13.165300,0.156000,13.003100,43.363452,75.957251,1
+phase5_initial,int32,organ_pipe,1000000,KEY,LSDRadix_11bit,O(N),6.320600,0.418200,5.899100,20.821185,158.212828,1
+phase5_initial,int32,organ_pipe,1000000,KEY,MSDSkaSort,O(1),13.782900,0.073500,13.738500,45.398298,72.553672,1
+phase5_initial,int32,organ_pipe,1000000,KEY,C03_EntroSort,O(1),11.351800,0.100600,11.287900,37.389825,88.091756,1
+phase5_initial,int32,organ_pipe,1000000,CMP,Final_SingularityCMP,O(log N),0.992000,0.025000,0.973400,3.267561,1008.064516,1
+phase5_initial,int32,organ_pipe,1000000,KEY,Final_SingularityKEY,O(1),0.985500,0.033200,0.974800,3.246078,1014.713343,1
+phase5_initial,int32,organ_pipe,1000000,PAR,Final_ParallelCMP_4T,O(N),1.002200,0.042800,0.995600,3.301089,997.804829,1
+phase5_initial,int32,organ_pipe,1000000,PAR,Final_ParallelKEY_4T,O(N),0.993900,0.017700,0.982300,3.276537,1006.137438,1
+phase5_initial,int32,adversarial_killer,1000000,CMP,std::sort,O(log N),29.559300,0.438100,29.329300,97.368051,33.830300,1
+phase5_initial,int32,adversarial_killer,1000000,CMP,std::stable_sort,O(N),11.917800,0.713300,11.212200,39.254391,83.908104,1
+phase5_initial,int32,adversarial_killer,1000000,CMP,pdqsort,O(log N),23.573300,0.416400,23.169900,77.646558,42.420874,1
+phase5_initial,int32,adversarial_killer,1000000,CMP,TimSort,O(N),9.803000,0.774800,9.443900,32.288520,102.009589,1
+phase5_initial,int32,adversarial_killer,1000000,CMP,C01_VxQuickSort,O(log N),12.842000,0.668900,12.473900,42.298578,77.869491,1
+phase5_initial,int32,adversarial_killer,1000000,CMP,C02_EytzingerVx,O(N),13.439400,0.378100,12.733300,44.272470,74.408084,1
+phase5_initial,int32,adversarial_killer,1000000,KEY,LSDRadix_11bit,O(N),6.894800,0.522300,6.040400,22.717530,145.036839,1
+phase5_initial,int32,adversarial_killer,1000000,KEY,MSDSkaSort,O(1),17.324300,0.606200,15.971300,57.062442,57.722390,1
+phase5_initial,int32,adversarial_killer,1000000,KEY,C03_EntroSort,O(1),18.634700,0.405400,18.570000,61.378251,53.663327,1
+phase5_initial,int32,adversarial_killer,1000000,CMP,Final_SingularityCMP,O(log N),6.727300,0.130400,6.665500,22.158345,148.648046,1
+phase5_initial,int32,adversarial_killer,1000000,KEY,Final_SingularityKEY,O(1),6.782000,0.200600,6.581400,22.338360,147.449130,1
+phase5_initial,int32,adversarial_killer,1000000,PAR,Final_ParallelCMP_4T,O(N),3.827000,0.402400,3.488200,12.605378,261.301280,1
+phase5_initial,int32,adversarial_killer,1000000,PAR,Final_ParallelKEY_4T,O(N),4.039800,0.757300,3.866100,13.306356,247.537007,1
+phase5_initial,int32,heldout_sparse_bits,1000000,CMP,std::sort,O(log N),23.211800,0.348200,22.853300,76.453806,43.081536,1
+phase5_initial,int32,heldout_sparse_bits,1000000,CMP,std::stable_sort,O(N),35.621000,1.919100,34.643000,117.331632,28.073328,1
+phase5_initial,int32,heldout_sparse_bits,1000000,CMP,pdqsort,O(log N),6.939900,0.348700,6.891400,22.865106,144.094295,1
+phase5_initial,int32,heldout_sparse_bits,1000000,CMP,TimSort,O(N),57.727700,0.806600,57.200700,190.139893,17.322706,1
+phase5_initial,int32,heldout_sparse_bits,1000000,CMP,C01_VxQuickSort,O(log N),6.071500,0.026200,6.043900,19.999320,164.703945,1
+phase5_initial,int32,heldout_sparse_bits,1000000,CMP,C02_EytzingerVx,O(N),6.004600,0.220400,5.754200,19.777791,166.538987,1
+phase5_initial,int32,heldout_sparse_bits,1000000,KEY,LSDRadix_11bit,O(N),8.491500,0.335100,8.371700,27.969645,117.764824,1
+phase5_initial,int32,heldout_sparse_bits,1000000,KEY,MSDSkaSort,O(1),19.552800,0.203200,19.411400,64.406892,51.143570,1
+phase5_initial,int32,heldout_sparse_bits,1000000,KEY,C03_EntroSort,O(1),1.010900,0.036600,0.991900,3.329898,989.217529,1
+phase5_initial,int32,heldout_sparse_bits,1000000,CMP,Final_SingularityCMP,O(log N),2.132200,0.111600,2.115000,7.028769,468.999156,1
+phase5_initial,int32,heldout_sparse_bits,1000000,KEY,Final_SingularityKEY,O(1),0.982600,0.059000,0.943900,3.236376,1017.708121,1
+phase5_initial,int32,heldout_sparse_bits,1000000,PAR,Final_ParallelCMP_4T,O(N),2.468300,0.225200,2.210400,8.130059,405.137139,1
+phase5_initial,int32,heldout_sparse_bits,1000000,PAR,Final_ParallelKEY_4T,O(N),2.120600,0.240000,1.936100,6.986821,471.564652,1
+phase5_initial,int32,heldout_clustered,1000000,CMP,std::sort,O(log N),56.803100,1.345400,56.458000,187.095282,17.604673,1
+phase5_initial,int32,heldout_clustered,1000000,CMP,std::stable_sort,O(N),56.356600,1.209900,55.931400,185.623944,17.744151,1
+phase5_initial,int32,heldout_clustered,1000000,CMP,pdqsort,O(log N),23.605500,0.153300,23.525200,77.750343,42.363009,1
+phase5_initial,int32,heldout_clustered,1000000,CMP,TimSort,O(N),85.871700,2.237500,85.629700,282.842486,11.645280,1
+phase5_initial,int32,heldout_clustered,1000000,CMP,C01_VxQuickSort,O(log N),15.832800,0.090400,15.720500,52.149570,63.160022,1
+phase5_initial,int32,heldout_clustered,1000000,CMP,C02_EytzingerVx,O(N),16.098500,0.501100,15.883100,53.025489,62.117589,1
+phase5_initial,int32,heldout_clustered,1000000,KEY,LSDRadix_11bit,O(N),7.911600,0.732000,7.402400,26.059242,126.396683,1
+phase5_initial,int32,heldout_clustered,1000000,KEY,MSDSkaSort,O(1),14.468300,0.217400,14.273000,47.661669,69.116620,1
+phase5_initial,int32,heldout_clustered,1000000,KEY,C03_EntroSort,O(1),15.165700,0.313200,15.041400,49.953552,65.938269,1
+phase5_initial,int32,heldout_clustered,1000000,CMP,Final_SingularityCMP,O(log N),6.793500,0.072900,6.699700,22.376079,147.199529,1
+phase5_initial,int32,heldout_clustered,1000000,KEY,Final_SingularityKEY,O(1),7.102300,0.089900,7.054500,23.399838,140.799459,1
+phase5_initial,int32,heldout_clustered,1000000,PAR,Final_ParallelCMP_4T,O(N),3.614800,0.185200,3.566300,11.906338,276.640478,1
+phase5_initial,int32,heldout_clustered,1000000,PAR,Final_ParallelKEY_4T,O(N),4.275100,0.409000,3.662600,14.081788,233.912657,1
+phase5_initial,int32,heldout_runs_noise,1000000,CMP,std::sort,O(log N),25.605300,0.206400,25.440300,84.337506,39.054415,1
+phase5_initial,int32,heldout_runs_noise,1000000,CMP,std::stable_sort,O(N),14.238100,0.253300,14.081100,46.896795,70.234090,1
+phase5_initial,int32,heldout_runs_noise,1000000,CMP,pdqsort,O(log N),22.099700,0.273700,21.356000,72.796053,45.249483,1
+phase5_initial,int32,heldout_runs_noise,1000000,CMP,TimSort,O(N),14.931200,0.884000,14.633600,49.179504,66.973853,1
+phase5_initial,int32,heldout_runs_noise,1000000,CMP,C01_VxQuickSort,O(log N),13.103300,0.212200,12.992500,43.159281,76.316653,1
+phase5_initial,int32,heldout_runs_noise,1000000,CMP,C02_EytzingerVx,O(N),16.202700,0.516800,15.898700,53.367666,61.718109,1
+phase5_initial,int32,heldout_runs_noise,1000000,KEY,LSDRadix_11bit,O(N),7.721700,0.466300,7.573200,25.435344,129.505161,1
+phase5_initial,int32,heldout_runs_noise,1000000,KEY,MSDSkaSort,O(1),12.854000,0.681400,12.689100,42.337930,77.796795,1
+phase5_initial,int32,heldout_runs_noise,1000000,KEY,C03_EntroSort,O(1),13.015000,0.144200,12.772300,42.868122,76.834422,1
+phase5_initial,int32,heldout_runs_noise,1000000,CMP,Final_SingularityCMP,O(log N),6.722600,0.279500,6.590600,22.142656,148.751971,1
+phase5_initial,int32,heldout_runs_noise,1000000,KEY,Final_SingularityKEY,O(1),6.783000,0.179700,6.617300,22.341528,147.427392,1
+phase5_initial,int32,heldout_runs_noise,1000000,PAR,Final_ParallelCMP_4T,O(N),3.796700,0.274100,3.561600,12.505576,263.386625,1
+phase5_initial,int32,heldout_runs_noise,1000000,PAR,Final_ParallelKEY_4T,O(N),4.166500,0.258500,3.912500,13.723412,240.009600,1
+phase5_initial,int32,scaling_random,100,CMP,std::sort,O(log N),0.000500,0.000100,0.000400,16.170000,200.000000,1
+phase5_initial,int32,scaling_random,100,CMP,std::stable_sort,O(N),0.000500,0.000000,0.000400,15.840000,200.000000,1
+phase5_initial,int32,scaling_random,100,CMP,pdqsort,O(log N),0.000400,0.000100,0.000300,12.870000,250.000000,1
+phase5_initial,int32,scaling_random,100,CMP,TimSort,O(N),0.001400,0.000100,0.001300,46.200000,71.428571,1
+phase5_initial,int32,scaling_random,100,CMP,C01_VxQuickSort,O(log N),0.000400,0.000100,0.000300,13.200000,250.000000,1
+phase5_initial,int32,scaling_random,100,CMP,C02_EytzingerVx,O(N),0.000400,0.000100,0.000300,13.200000,250.000000,1
+phase5_initial,int32,scaling_random,100,KEY,LSDRadix_11bit,O(N),0.003700,0.000100,0.003700,123.750000,27.027027,1
+phase5_initial,int32,scaling_random,100,KEY,MSDSkaSort,O(1),0.001000,0.000100,0.001000,35.970000,100.000000,1
+phase5_initial,int32,scaling_random,100,KEY,C03_EntroSort,O(1),0.000400,0.000100,0.000300,13.200000,250.000000,1
+phase5_initial,int32,scaling_random,100,CMP,Final_SingularityCMP,O(log N),0.000300,0.000100,0.000200,10.230000,333.333333,1
+phase5_initial,int32,scaling_random,100,KEY,Final_SingularityKEY,O(1),0.000300,0.000000,0.000200,10.560000,333.333333,1
+phase5_initial,int32,scaling_random,100,PAR,Final_ParallelCMP_4T,O(N),0.000300,0.000000,0.000200,10.560000,333.333333,1
+phase5_initial,int32,scaling_random,100,PAR,Final_ParallelKEY_4T,O(N),0.000300,0.000100,0.000200,10.560000,333.333333,1
+phase5_initial,int32,scaling_random,1000,CMP,std::sort,O(log N),0.009600,0.000100,0.009500,31.845000,104.166667,1
+phase5_initial,int32,scaling_random,1000,CMP,std::stable_sort,O(N),0.008100,0.000100,0.008100,26.895000,123.456790,1
+phase5_initial,int32,scaling_random,1000,CMP,pdqsort,O(log N),0.006600,0.000100,0.006500,21.747000,151.515152,1
+phase5_initial,int32,scaling_random,1000,CMP,TimSort,O(N),0.016600,0.003000,0.016100,55.044000,60.240964,1
+phase5_initial,int32,scaling_random,1000,CMP,C01_VxQuickSort,O(log N),0.003500,0.000100,0.003400,11.583000,285.714286,1
+phase5_initial,int32,scaling_random,1000,CMP,C02_EytzingerVx,O(N),0.003500,0.000000,0.003400,11.583000,285.714286,1
+phase5_initial,int32,scaling_random,1000,KEY,LSDRadix_11bit,O(N),0.006200,0.000000,0.006200,20.592000,161.290323,1
+phase5_initial,int32,scaling_random,1000,KEY,MSDSkaSort,O(1),0.006400,0.000000,0.006300,21.186000,156.250000,1
+phase5_initial,int32,scaling_random,1000,KEY,C03_EntroSort,O(1),0.003500,0.000100,0.003400,11.550000,285.714286,1
+phase5_initial,int32,scaling_random,1000,CMP,Final_SingularityCMP,O(log N),0.003000,0.000100,0.003000,10.098000,333.333333,1
+phase5_initial,int32,scaling_random,1000,KEY,Final_SingularityKEY,O(1),0.003000,0.000100,0.003000,10.098000,333.333333,1
+phase5_initial,int32,scaling_random,1000,PAR,Final_ParallelCMP_4T,O(N),0.003000,0.000100,0.003000,10.131000,333.333333,1
+phase5_initial,int32,scaling_random,1000,PAR,Final_ParallelKEY_4T,O(N),0.003000,0.000100,0.003000,10.164000,333.333333,1
+phase5_initial,int32,scaling_random,10000,CMP,std::sort,O(log N),0.375600,0.007000,0.370900,123.713700,26.624068,1
+phase5_initial,int32,scaling_random,10000,CMP,std::stable_sort,O(N),0.340400,0.007100,0.334200,112.107600,29.377203,1
+phase5_initial,int32,scaling_random,10000,CMP,pdqsort,O(log N),0.201200,0.009400,0.194000,66.283800,49.701789,1
+phase5_initial,int32,scaling_random,10000,CMP,TimSort,O(N),0.568500,0.020500,0.557900,187.235400,17.590150,1
+phase5_initial,int32,scaling_random,10000,CMP,C01_VxQuickSort,O(log N),0.045200,0.005900,0.044500,14.896200,221.238938,1
+phase5_initial,int32,scaling_random,10000,CMP,C02_EytzingerVx,O(N),0.043900,0.000300,0.043800,14.477100,227.790433,1
+phase5_initial,int32,scaling_random,10000,KEY,LSDRadix_11bit,O(N),0.040400,0.009100,0.035300,13.292400,247.524752,1
+phase5_initial,int32,scaling_random,10000,KEY,MSDSkaSort,O(1),0.124800,0.000800,0.124400,41.111400,80.128205,1
+phase5_initial,int32,scaling_random,10000,KEY,C03_EntroSort,O(1),0.067400,0.000600,0.067100,22.215600,148.367953,1
+phase5_initial,int32,scaling_random,10000,CMP,Final_SingularityCMP,O(log N),0.040300,0.001700,0.040000,13.275900,248.138958,1
+phase5_initial,int32,scaling_random,10000,KEY,Final_SingularityKEY,O(1),0.039300,0.000100,0.039200,12.962400,254.452926,1
+phase5_initial,int32,scaling_random,10000,PAR,Final_ParallelCMP_4T,O(N),0.038900,0.000100,0.038700,12.813900,257.069409,1
+phase5_initial,int32,scaling_random,10000,PAR,Final_ParallelKEY_4T,O(N),0.038400,0.000200,0.038300,12.658800,260.416667,1
+phase5_initial,int32,scaling_random,100000,CMP,std::sort,O(log N),5.073600,0.156000,4.947600,167.113320,19.709871,1
+phase5_initial,int32,scaling_random,100000,CMP,std::stable_sort,O(N),4.636500,0.059600,4.616300,152.716740,21.567993,1
+phase5_initial,int32,scaling_random,100000,CMP,pdqsort,O(log N),2.435000,0.009400,2.431200,80.202870,41.067762,1
+phase5_initial,int32,scaling_random,100000,CMP,TimSort,O(N),7.351500,0.162100,7.227500,242.144100,13.602666,1
+phase5_initial,int32,scaling_random,100000,CMP,C01_VxQuickSort,O(log N),1.277100,0.006900,1.267000,42.065430,78.302404,1
+phase5_initial,int32,scaling_random,100000,CMP,C02_EytzingerVx,O(N),1.272600,0.039100,1.247500,41.917260,78.579287,1
+phase5_initial,int32,scaling_random,100000,KEY,LSDRadix_11bit,O(N),0.366200,0.048700,0.347800,12.063150,273.074823,1
+phase5_initial,int32,scaling_random,100000,KEY,MSDSkaSort,O(1),1.493800,0.039100,1.478600,49.204650,66.943366,1
+phase5_initial,int32,scaling_random,100000,KEY,C03_EntroSort,O(1),1.103900,0.034100,1.095600,36.362040,90.587916,1
+phase5_initial,int32,scaling_random,100000,CMP,Final_SingularityCMP,O(log N),0.534700,0.003700,0.532300,17.611770,187.020759,1
+phase5_initial,int32,scaling_random,100000,KEY,Final_SingularityKEY,O(1),0.542200,0.006100,0.538500,17.863560,184.433788,1
+phase5_initial,int32,scaling_random,100000,PAR,Final_ParallelCMP_4T,O(N),0.541400,0.030900,0.532300,17.834850,184.706317,1
+phase5_initial,int32,scaling_random,100000,PAR,Final_ParallelKEY_4T,O(N),0.540200,0.006400,0.537200,17.796570,185.116623,1
+phase5_initial,int32,scaling_random,1000000,CMP,std::sort,O(log N),60.986600,0.519900,60.020500,200.875685,16.397045,1
+phase5_initial,int32,scaling_random,1000000,CMP,std::stable_sort,O(N),60.015100,1.316000,58.893900,197.673861,16.662473,1
+phase5_initial,int32,scaling_random,1000000,CMP,pdqsort,O(log N),27.940600,0.397100,27.698700,92.030235,35.790212,1
+phase5_initial,int32,scaling_random,1000000,CMP,TimSort,O(N),88.511700,2.433800,87.051900,291.534010,11.297941,1
+phase5_initial,int32,scaling_random,1000000,CMP,C01_VxQuickSort,O(log N),15.475900,0.178700,15.370300,50.973549,64.616597,1
+phase5_initial,int32,scaling_random,1000000,CMP,C02_EytzingerVx,O(N),15.597800,0.244900,15.423900,51.375093,64.111605,1
+phase5_initial,int32,scaling_random,1000000,KEY,LSDRadix_11bit,O(N),6.678700,2.123200,5.927200,21.998394,149.729738,1
+phase5_initial,int32,scaling_random,1000000,KEY,MSDSkaSort,O(1),17.236900,0.305200,17.054100,56.773959,58.015072,1
+phase5_initial,int32,scaling_random,1000000,KEY,C03_EntroSort,O(1),11.203000,0.202700,11.087600,36.899776,89.261805,1
+phase5_initial,int32,scaling_random,1000000,CMP,Final_SingularityCMP,O(log N),6.581800,0.360900,6.426100,21.679218,151.934121,1
+phase5_initial,int32,scaling_random,1000000,KEY,Final_SingularityKEY,O(1),5.716900,0.134300,5.580700,18.829965,174.919974,1
+phase5_initial,int32,scaling_random,1000000,PAR,Final_ParallelCMP_4T,O(N),3.965600,0.486900,3.694000,13.061694,252.168650,1
+phase5_initial,int32,scaling_random,1000000,PAR,Final_ParallelKEY_4T,O(N),3.993000,0.361600,3.795400,13.154673,250.438267,1
+phase5_initial,int32,scaling_random,10000000,CMP,std::sort,O(log N),715.068600,16.130800,705.309300,235.524624,13.984672,1
+phase5_initial,int32,scaling_random,10000000,CMP,std::stable_sort,O(N),693.066400,8.029500,687.595500,228.277744,14.428632,1
+phase5_initial,int32,scaling_random,10000000,CMP,pdqsort,O(log N),304.032200,0.890500,301.776900,100.141014,32.891253,1
+phase5_initial,int32,scaling_random,10000000,CMP,TimSort,O(N),1022.732000,15.851100,1019.583200,336.860792,9.777733,1
+phase5_initial,int32,scaling_random,10000000,CMP,C01_VxQuickSort,O(log N),184.480400,2.784500,181.209000,60.763128,54.206301,1
+phase5_initial,int32,scaling_random,10000000,CMP,C02_EytzingerVx,O(N),179.351900,2.633600,175.849300,59.075171,55.756309,1
+phase5_initial,int32,scaling_random,10000000,KEY,LSDRadix_11bit,O(N),92.107500,1.990800,87.138000,30.338091,108.568792,1
+phase5_initial,int32,scaling_random,10000000,KEY,MSDSkaSort,O(1),205.750800,3.714400,201.766600,67.769054,48.602484,1
+phase5_initial,int32,scaling_random,10000000,KEY,C03_EntroSort,O(1),161.226900,1.247700,159.599100,53.104491,62.024389,1
+phase5_initial,int32,scaling_random,10000000,CMP,Final_SingularityCMP,O(log N),78.349000,0.601400,77.977400,25.806297,127.634048,1
+phase5_initial,int32,scaling_random,10000000,KEY,Final_SingularityKEY,O(1),84.898400,0.942500,83.916600,27.963616,117.787850,1
+phase5_initial,int32,scaling_random,10000000,PAR,Final_ParallelCMP_4T,O(N),40.834400,2.027400,37.909700,13.450089,244.891562,1
+phase5_initial,int32,scaling_random,10000000,PAR,Final_ParallelKEY_4T,O(N),42.262000,1.602200,41.434600,13.920190,236.619185,1
+phase5_initial,int32,scaling_random,100000000,CMP,std::sort,O(log N),8183.476500,93.641100,8107.881500,269.541894,12.219745,1
+phase5_initial,int32,scaling_random,100000000,CMP,std::stable_sort,O(N),8204.256800,43.547900,8172.582400,270.226298,12.188794,1
+phase5_initial,int32,scaling_random,100000000,CMP,pdqsort,O(log N),3270.691700,21.710100,3268.915100,107.727872,30.574572,1
+phase5_initial,int32,scaling_random,100000000,CMP,TimSort,O(N),11907.852500,202.987200,11737.898800,392.212846,8.397820,1
+phase5_initial,int32,scaling_random,100000000,CMP,C01_VxQuickSort,O(log N),2086.839600,25.610100,2062.091000,68.734957,47.919351,1
+phase5_initial,int32,scaling_random,100000000,CMP,C02_EytzingerVx,O(N),2129.924600,30.401500,2101.013700,70.154063,46.950019,1
+phase5_initial,int32,scaling_random,100000000,KEY,LSDRadix_11bit,O(N),973.985000,81.615500,965.955800,32.080515,102.670986,1
+phase5_initial,int32,scaling_random,100000000,KEY,MSDSkaSort,O(1),2103.532000,32.670500,2095.246400,69.284751,47.539091,1
+phase5_initial,int32,scaling_random,100000000,KEY,C03_EntroSort,O(1),1793.631000,37.331200,1773.071200,59.077471,55.752828,1
+phase5_initial,int32,scaling_random,100000000,CMP,Final_SingularityCMP,O(log N),950.518500,29.080200,927.886500,31.307627,105.205738,1
+phase5_initial,int32,scaling_random,100000000,KEY,Final_SingularityKEY,O(1),1129.602300,32.104200,1111.912900,37.206154,88.526732,1
+phase5_initial,int32,scaling_random,100000000,PAR,Final_ParallelCMP_4T,O(N),555.246300,126.865600,503.775700,18.288411,180.100255,1
+phase5_initial,int32,scaling_random,100000000,PAR,Final_ParallelKEY_4T,O(N),496.735600,20.833200,494.665300,16.361218,201.314341,1
+phase5_initial,int64,random_full64,1000000,CMP,std::sort,O(logN/1),62.100700,0.133100,61.100500,204.545349,16.102878,1
+phase5_initial,int64,random_full64,1000000,CMP,pdqsort,O(logN/1),27.895600,0.163800,27.764400,91.888830,35.847947,1
+phase5_initial,int64,random_full64,1000000,CMP,C01_VxQuickSort,O(logN/1),35.920200,0.097800,35.829700,118.318101,27.839489,1
+phase5_initial,int64,random_full64,1000000,KEY,C03_EntroSort,O(logN/1),20.139000,1.445800,18.775800,66.332805,49.654898,1
+phase5_initial,int64,random_full64,1000000,CMP,Final_SingularityCMP,O(logN/1),13.373500,0.054900,13.342900,44.049489,74.774741,1
+phase5_initial,int64,random_full64,1000000,KEY,Final_SingularityKEY,O(logN/1),10.379100,0.224200,10.246800,34.187043,96.347468,1
+phase5_initial,float,random_f32,1000000,CMP,std::sort,O(logN/1),82.414700,0.334900,82.355200,271.452588,12.133758,1
+phase5_initial,float,random_f32,1000000,CMP,pdqsort,O(logN/1),34.140700,0.673000,33.624900,112.450998,29.290554,1
+phase5_initial,float,random_f32,1000000,CMP,C01_VxQuickSort,O(logN/1),17.522200,0.415000,17.403200,57.713997,57.070459,1
+phase5_initial,float,random_f32,1000000,KEY,C03_EntroSort,O(logN/1),18.009200,0.265800,17.964500,59.317863,55.527175,1
+phase5_initial,float,random_f32,1000000,CMP,Final_SingularityCMP,O(logN/1),8.262300,2.173400,6.697200,27.215232,121.031674,1
+phase5_initial,float,random_f32,1000000,KEY,Final_SingularityKEY,O(logN/1),10.903400,0.816500,10.585300,35.912995,91.714511,1
+phase5_initial,double,random_f64,1000000,CMP,std::sort,O(logN/1),82.101500,0.326400,81.085300,270.423087,12.180045,1
+phase5_initial,double,random_f64,1000000,CMP,pdqsort,O(logN/1),34.215200,0.334300,33.938600,112.698168,29.226776,1
+phase5_initial,double,random_f64,1000000,CMP,C01_VxQuickSort,O(logN/1),36.884400,0.076400,36.738700,121.488543,27.111733,1
+phase5_initial,double,random_f64,1000000,KEY,C03_EntroSort,O(logN/1),29.750800,1.207300,29.091300,97.992910,33.612542,1
+phase5_initial,double,random_f64,1000000,CMP,Final_SingularityCMP,O(logN/1),14.175200,0.547500,13.958100,46.690217,70.545742,1
+phase5_initial,double,random_f64,1000000,KEY,Final_SingularityKEY,O(logN/1),15.060900,0.254200,14.726700,49.618965,66.397094,1
+phase5_initial,str16,random_str16,250000,CMP,std::sort,O(logN/N),32.525100,0.136700,32.267300,428.541300,7.686371,1
+phase5_initial,str16,random_str16,250000,CMP,std::stable_sort,O(logN/N),27.819100,0.054400,27.774700,366.516612,8.986631,1
+phase5_initial,str16,random_str16,250000,CMP,pdqsort,O(logN/N),19.770000,1.273200,19.287500,260.497644,12.645422,1
+phase5_initial,str16,random_str16,250000,CMP,TimSort,O(logN/N),32.368800,0.272700,32.158600,426.458340,7.723487,1
+phase5_initial,str16,random_str16,250000,KEY,Final_SingularitySTR16,O(logN/N),12.378000,0.074700,12.108900,163.080720,20.197124,1
