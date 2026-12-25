@@ -17,7 +17,7 @@ arXiv **requires your real name** (not a pseudonym or GitHub username alone). Yo
 - **Author:** `Muhammad Faez`
 - **Institution:** `NSS College of Engineering (Nair Service Society), Palakkad` — `Affiliated to Kerala Technological University, Kerala, India`
 - **Location:** `Anamangad, Malappuram, Kerala, India`
-- **Email:** `26b177@gmail.com` *(Tip: if NSSCE provides an official `@nssce.ac.in` email, adding/verifying it on your arXiv account helps with endorsement & moderation trust checks.)*
+- **Email:** `26b117@nssce.in` *(Official college institutional email — great for arXiv registration and moderation trust!)*
 - **Optional ORCID:** Create a free **[ORCID iD](https://orcid.org/register)** (takes 2 minutes) and add it to `paper/pextradix.tex` and `CITATION.cff` to permanently link all your future research papers.
 
 ### 1.2 Authorship Credit & arXiv's Official Policy on Generative AI Tools
@@ -102,7 +102,7 @@ An endorser for `cs.DS` is simply any researcher who has authored papers in `cs.
 > Best regards,  
 > **Muhammad Faez**  
 > First-Year Undergraduate, NSS College of Engineering, Palakkad (KTU)  
-> Email: `26b177@gmail.com` | GitHub: `https://github.com/Fazzbro/sorting-singularity`
+> Email: `26b117@nssce.in` | GitHub: `https://github.com/Fazzbro/sorting-singularity`
 
 ---
 
@@ -138,7 +138,7 @@ Once your paper receives an official identifier (e.g., **`arXiv:2612.XXXXX`**):
 
 ## Pre-Submission Final Checklist
 
-- [x] Filled in real author details (`Muhammad Faez`, NSS College of Engineering, Palakkad / KTU, `26b177@gmail.com`) in `paper/pextradix.tex` and `CITATION.cff`
+- [x] Filled in real author details (`Muhammad Faez`, NSS College of Engineering, Palakkad / KTU, `26b117@nssce.in`) in `paper/pextradix.tex` and `CITATION.cff`
 - [ ] *(Optional)* Register a free ORCID iD and add it to `paper/pextradix.tex` and `CITATION.cff`
 - [ ] Reviewed every proof (Theorems 3.1–3.5) and confirmed you can explain each step fluently
 - [ ] Compiled cleanly via Overleaf or `pdflatex` + `bibtex` with **0 errors** and **0 `[?]` / `??`**
