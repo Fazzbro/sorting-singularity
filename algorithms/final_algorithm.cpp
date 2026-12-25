@@ -1484,7 +1484,7 @@ inline void defeat_patterns(T* a, size_t n, size_t split) noexcept {
 #if defined(__AVX512F__)
 void cmp_i32_loop_zmm(int32_t* a, size_t n, int bad_allowed, bool leftmost, int32_t* hi_buf) noexcept {
     while (true) {
-        if (n <= 512) {
+        if (n <= 256) {
             avx512::sort_small_512_i32_zmm(a, n);
             return;
         }
@@ -1633,7 +1633,7 @@ void cmp_i32_loop_zmm(int32_t* a, size_t n, int bad_allowed, bool leftmost, int3
 
 void cmp_i64_loop_zmm(int64_t* a, size_t n, int bad_allowed, bool leftmost, int64_t* hi_buf) noexcept {
     while (true) {
-        if (n <= 256) {
+        if (n <= 128) {
             avx512::sort_small_256_i64_zmm(a, n);
             return;
         }
@@ -1911,7 +1911,7 @@ void cmp_i32_loop_impl(int32_t* a, size_t n, int bad_allowed, bool leftmost, int
 
 void cmp_i32_loop(int32_t* a, size_t n, int bad_allowed, bool leftmost) noexcept {
 #if defined(__AVX512F__)
-    alignas(64) int32_t hi_storage[8192 + 16];
+    alignas(64) int32_t hi_storage[2048 + 16];
     cmp_i32_loop_zmm(a, n, bad_allowed, leftmost, hi_storage);
 #else
     alignas(64) int32_t hi_storage[4096 + 16];
@@ -2053,7 +2053,7 @@ void cmp_i64_loop_impl(int64_t* a, size_t n, int bad_allowed, bool leftmost, int
 
 void cmp_i64_loop(int64_t* a, size_t n, int bad_allowed, bool leftmost) noexcept {
 #if defined(__AVX512F__)
-    alignas(64) int64_t hi_storage[4096 + 8];
+    alignas(64) int64_t hi_storage[1024 + 8];
     cmp_i64_loop_zmm(a, n, bad_allowed, leftmost, hi_storage);
 #else
     alignas(64) int64_t hi_storage[2048 + 8];
@@ -2161,20 +2161,123 @@ inline void double_to_sortable_i64(double* data, size_t n) noexcept {
 // KEY-AWARE ENGINE v2 (Strictly O(1) Fixed Cache-Resident Buffers!)
 // =============================================================================
 inline void counting_span_sort_i32(int32_t* data, size_t n, int32_t min_val, uint32_t span) noexcept {
-    size_t counts[2048] = {};
+    uint32_t c0[2048] = {}, c1[2048] = {}, c2[2048] = {}, c3[2048] = {};
     const uint32_t min_u = static_cast<uint32_t>(min_val);
-    for (size_t i = 0; i < n; ++i) ++counts[static_cast<uint32_t>(data[i]) - min_u];
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        ++c0[static_cast<uint32_t>(data[i + 0]) - min_u];
+        ++c1[static_cast<uint32_t>(data[i + 1]) - min_u];
+        ++c2[static_cast<uint32_t>(data[i + 2]) - min_u];
+        ++c3[static_cast<uint32_t>(data[i + 3]) - min_u];
+    }
+    for (; i < n; ++i) ++c0[static_cast<uint32_t>(data[i]) - min_u];
     size_t pos = 0;
     for (uint32_t k = 0; k <= span; ++k) {
-        size_t c = counts[k];
+        size_t c = static_cast<size_t>(c0[k]) + c1[k] + c2[k] + c3[k];
         if (c == 0) continue;
         const int32_t val = static_cast<int32_t>(min_u + k);
+#if defined(__AVX512F__)
+        if (c >= 16) {
+            const __m512i v = _mm512_set1_epi32(val);
+            while (c >= 16) { _mm512_storeu_si512(reinterpret_cast<void*>(data + pos), v); pos += 16; c -= 16; }
+        }
+#endif
         if (c >= 8) {
             const __m256i v = _mm256_set1_epi32(val);
             while (c >= 8) { _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + pos), v); pos += 8; c -= 8; }
         }
         while (c-- > 0) data[pos++] = val;
     }
+}
+
+inline bool try_counting_span_sort_i32(int32_t* data, size_t n, int32_t sample_mn, int32_t sample_mx) noexcept {
+    if (n > 0xFFFFFFFFULL) return false;
+    const uint32_t mn_o = avx2::to_ordered_u32(sample_mn);
+    const uint32_t mx_o = avx2::to_ordered_u32(sample_mx);
+    const uint32_t raw_span = mx_o - mn_o;
+    if (raw_span >= 2048u) return false;
+    const uint32_t pad = std::min<uint32_t>(64u, (2047u - raw_span) >> 1);
+    const uint32_t min_u = (mn_o > pad) ? (mn_o - pad) : 0u;
+    if (min_u > 0xFFFFFFFFu - 2047u || (mx_o - min_u) >= 2048u) return false;
+
+    uint32_t c0[2048] = {}, c1[2048] = {}, c2[2048] = {}, c3[2048] = {};
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        const uint32_t d0 = avx2::to_ordered_u32(data[i + 0]) - min_u;
+        const uint32_t d1 = avx2::to_ordered_u32(data[i + 1]) - min_u;
+        const uint32_t d2 = avx2::to_ordered_u32(data[i + 2]) - min_u;
+        const uint32_t d3 = avx2::to_ordered_u32(data[i + 3]) - min_u;
+        if ((d0 | d1 | d2 | d3) >= 2048u) return false;
+        ++c0[d0]; ++c1[d1]; ++c2[d2]; ++c3[d3];
+    }
+    for (; i < n; ++i) {
+        const uint32_t d = avx2::to_ordered_u32(data[i]) - min_u;
+        if (d >= 2048u) return false;
+        ++c0[d];
+    }
+    size_t pos = 0;
+    for (uint32_t k = 0; k < 2048u; ++k) {
+        size_t c = static_cast<size_t>(c0[k]) + c1[k] + c2[k] + c3[k];
+        if (c == 0) continue;
+        const int32_t val = avx2::from_ordered_u32(min_u + k);
+#if defined(__AVX512F__)
+        if (c >= 16) {
+            const __m512i v = _mm512_set1_epi32(val);
+            while (c >= 16) { _mm512_storeu_si512(reinterpret_cast<void*>(data + pos), v); pos += 16; c -= 16; }
+        }
+#endif
+        if (c >= 8) {
+            const __m256i v = _mm256_set1_epi32(val);
+            while (c >= 8) { _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + pos), v); pos += 8; c -= 8; }
+        }
+        while (c-- > 0) data[pos++] = val;
+    }
+    return true;
+}
+
+inline bool try_pext_counting_i32(int32_t* data, size_t n, uint32_t diff_mask, uint32_t u_ref) noexcept {
+    if (n > 0xFFFFFFFFULL || diff_mask == 0u) return false;
+    const unsigned bits = popcnt32(diff_mask);
+    if (bits > 11u) return false;
+    const uint32_t inv_mask = ~diff_mask;
+    const uint32_t fixed_bits = u_ref & inv_mask;
+    const uint32_t num_bins = 1u << bits;
+    uint32_t c0[2048] = {}, c1[2048] = {}, c2[2048] = {}, c3[2048] = {};
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        const uint32_t u0 = avx2::to_ordered_u32(data[i + 0]);
+        const uint32_t u1 = avx2::to_ordered_u32(data[i + 1]);
+        const uint32_t u2 = avx2::to_ordered_u32(data[i + 2]);
+        const uint32_t u3 = avx2::to_ordered_u32(data[i + 3]);
+        if ((((u0 ^ u_ref) | (u1 ^ u_ref) | (u2 ^ u_ref) | (u3 ^ u_ref)) & inv_mask) != 0u) return false;
+        ++c0[_pext_u32(u0, diff_mask)];
+        ++c1[_pext_u32(u1, diff_mask)];
+        ++c2[_pext_u32(u2, diff_mask)];
+        ++c3[_pext_u32(u3, diff_mask)];
+    }
+    for (; i < n; ++i) {
+        const uint32_t u = avx2::to_ordered_u32(data[i]);
+        if (((u ^ u_ref) & inv_mask) != 0u) return false;
+        ++c0[_pext_u32(u, diff_mask)];
+    }
+    size_t pos = 0;
+    for (uint32_t k = 0; k < num_bins; ++k) {
+        size_t c = static_cast<size_t>(c0[k]) + c1[k] + c2[k] + c3[k];
+        if (c == 0) continue;
+        const int32_t val = avx2::from_ordered_u32(_pdep_u32(k, diff_mask) | fixed_bits);
+#if defined(__AVX512F__)
+        if (c >= 16) {
+            const __m512i v = _mm512_set1_epi32(val);
+            while (c >= 16) { _mm512_storeu_si512(reinterpret_cast<void*>(data + pos), v); pos += 16; c -= 16; }
+        }
+#endif
+        if (c >= 8) {
+            const __m256i v = _mm256_set1_epi32(val);
+            while (c >= 8) { _mm256_storeu_si256(reinterpret_cast<__m256i*>(data + pos), v); pos += 8; c -= 8; }
+        }
+        while (c-- > 0) data[pos++] = val;
+    }
+    return true;
 }
 
 constexpr size_t kBlockB          = 16;     // 64B cache line (16 x int32_t = 1 ZMM)
@@ -2212,10 +2315,17 @@ inline void micro_lsd2_12bit_i32(int32_t* __restrict data, size_t n) noexcept {
 // L1/L2-Resident 1-Pass 8-Bit Micro-MSD + Zero-Memcpy SIMD Leaf Sort for int64_t (n <= 8192)
 inline void micro_msd_l1_i64(int64_t* __restrict data, size_t n, int shift, int min_shift) noexcept {
     alignas(64) thread_local int64_t tmp[8192];
-    uint16_t cnt[256] = {};
-    for (size_t i = 0; i < n; ++i) {
-        ++cnt[(avx2::to_ordered_u64(data[i]) >> shift) & 0xFFu];
+    uint16_t c0[256] = {}, c1[256] = {}, c2[256] = {}, c3[256] = {};
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        ++c0[(avx2::to_ordered_u64(data[i + 0]) >> shift) & 0xFFu];
+        ++c1[(avx2::to_ordered_u64(data[i + 1]) >> shift) & 0xFFu];
+        ++c2[(avx2::to_ordered_u64(data[i + 2]) >> shift) & 0xFFu];
+        ++c3[(avx2::to_ordered_u64(data[i + 3]) >> shift) & 0xFFu];
     }
+    uint16_t cnt[256];
+    for (int b = 0; b < 256; ++b) cnt[b] = static_cast<uint16_t>(c0[b] + c1[b] + c2[b] + c3[b]);
+    for (; i < n; ++i) ++cnt[(avx2::to_ordered_u64(data[i]) >> shift) & 0xFFu];
     uint16_t start[256], pos[256];
     uint16_t sum = 0;
     uint16_t max_c = 0;
@@ -3033,6 +3143,47 @@ void singularity_sort_key_i32(int32_t* data, size_t n) {
 
     // Fast order/run check FIRST (O(1) 31-pair sample!) — handles sorted, reverse, nearly_sorted, organ_pipe!
     if (final_detail::try_adaptive_order_sort(data, n)) return;
+
+    // O(1) 256-sample pre-check (~1 us):
+    //   - Catches heavy duplicates / extreme skew without wasting a full 1M histogram scan!
+    //   - On AVX-512, routes dense high-entropy n < 4M directly to zero-spill 512-bit ZMM VQSort!
+    {
+        const size_t step = std::max<size_t>(1, n >> 8);
+        int32_t s_mn = data[0], s_mx = data[0];
+        const uint32_t su0 = avx2::to_ordered_u32(data[0]);
+        uint32_t s_diff = 0u;
+        uint16_t s_top[256] = {};
+        uint16_t s_max_bin = 0;
+        size_t s_cnt = 0;
+        for (size_t k = 0; k < n && s_cnt < 256; k += step, ++s_cnt) {
+            const int32_t x = data[k];
+            if (x < s_mn) s_mn = x;
+            if (x > s_mx) s_mx = x;
+            const uint32_t u = avx2::to_ordered_u32(x);
+            s_diff |= (u ^ su0);
+            const uint16_t c = ++s_top[u >> 24];
+            if (c > s_max_bin) s_max_bin = c;
+        }
+        const uint32_t s_span = static_cast<uint32_t>(s_mx) - static_cast<uint32_t>(s_mn);
+        if (s_span < 2048u) {
+            if (final_detail::try_counting_span_sort_i32(data, n, s_mn, s_mx)) return;
+        } else if (final_detail::popcnt32(s_diff) <= 11u) {
+            if (final_detail::try_pext_counting_i32(data, n, s_diff, su0)) return;
+        } else {
+            // Heavy skew / duplicate-rich top byte -> skip full radix scan, go straight to VQSort!
+            if (s_max_bin > (s_cnt * 3) / 4) {
+                final_detail::cmp_i32_loop(data, n, final_detail::log2_floor(n) + 1, true);
+                return;
+            }
+#if defined(__AVX512F__)
+            // On 512-bit AVX-512, ZMM VQSort beats scalar-pass radix for dense arrays <= 4M!
+            if (n < 4000000) {
+                final_detail::cmp_i32_loop(data, n, final_detail::log2_floor(n) + 1, true);
+                return;
+            }
+#endif
+        }
+    }
 
     // Zero-store-forwarding-stall single-pass SIMD min/max/diff + 4-way top-byte histogram!
     const __m256i v_sign = _mm256_set1_epi32(static_cast<int32_t>(0x80000000u));

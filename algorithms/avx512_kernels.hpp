@@ -198,6 +198,45 @@ inline void sort_cols16_i32(__m512i v[16]) noexcept {
     ce(6,7); ce(8,9);
 }
 
+inline void sort_cols8_i32(__m512i v[8]) noexcept {
+    auto ce = [&](int i, int j) noexcept { cmp_exch_i32(v[i], v[j]); };
+    ce(0,1); ce(2,3); ce(4,5); ce(6,7);
+    ce(0,2); ce(1,3); ce(4,6); ce(5,7);
+    ce(1,2); ce(5,6);
+    ce(0,4); ce(3,7);
+    ce(1,5); ce(2,6);
+    ce(2,4); ce(3,5);
+    ce(1,2); ce(3,4); ce(5,6);
+}
+
+inline void sort128_i32_zmm_regs(__m512i r[8]) noexcept {
+    sort_cols8_i32(r);
+    __m512i s[8];
+    for (int i = 0; i < 8; i += 2) {
+        s[i + 0] = _mm512_unpacklo_epi32(r[i], r[i + 1]);
+        s[i + 1] = _mm512_unpackhi_epi32(r[i], r[i + 1]);
+    }
+    __m512i t[8];
+    for (int g = 0; g < 8; g += 4) {
+        t[g + 0] = _mm512_unpacklo_epi64(s[g + 0], s[g + 2]);
+        t[g + 1] = _mm512_unpackhi_epi64(s[g + 0], s[g + 2]);
+        t[g + 2] = _mm512_unpacklo_epi64(s[g + 1], s[g + 3]);
+        t[g + 3] = _mm512_unpackhi_epi64(s[g + 1], s[g + 3]);
+    }
+    const __m512i idx_bitonic = _mm512_set_epi32(4,5,6,7, 12,13,14,15, 11,10,9,8, 3,2,1,0);
+    for (int k = 0; k < 4; ++k) {
+        __m512i u0 = _mm512_shuffle_i32x4(t[k], t[k + 4], 0x44);
+        __m512i u1 = _mm512_shuffle_i32x4(t[k], t[k + 4], 0xEE);
+        r[2 * k + 0] = merge16_bitonic_i32(_mm512_permutexvar_epi32(idx_bitonic, u0));
+        r[2 * k + 1] = merge16_bitonic_i32(_mm512_permutexvar_epi32(idx_bitonic, u1));
+    }
+    merge32_sorted_i32(r[0], r[1]); merge32_sorted_i32(r[2], r[3]);
+    merge32_sorted_i32(r[4], r[5]); merge32_sorted_i32(r[6], r[7]);
+    merge64_sorted_i32(r[0], r[1], r[2], r[3]);
+    merge64_sorted_i32(r[4], r[5], r[6], r[7]);
+    merge128_sorted_i32(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
+}
+
 inline void sort256_i32_zmm_regs(__m512i v[16]) noexcept {
     sort_cols16_i32(v);
     transpose16x16_i32(v);
@@ -263,17 +302,13 @@ inline void sort_small_512_i32_zmm(int32_t* p, size_t n) noexcept {
         __mmask16 ms[8];
         for (int i = 0; i < 4; ++i) {
             ms[i] = 0xFFFFu;
-            v[i] = sort16_i32_reg(_mm512_loadu_si512(reinterpret_cast<const void*>(p + i * 16)));
+            v[i] = _mm512_loadu_si512(reinterpret_cast<const void*>(p + i * 16));
         }
         for (int i = 4; i < 8; ++i) {
             ms[i] = mask16_for(n, static_cast<size_t>(i) * 16);
-            v[i] = ms[i] ? sort16_i32_reg(_mm512_mask_loadu_epi32(v_max, ms[i], p + i * 16)) : v_max;
+            v[i] = ms[i] ? _mm512_mask_loadu_epi32(v_max, ms[i], p + i * 16) : v_max;
         }
-        merge32_sorted_i32(v[0], v[1]); merge32_sorted_i32(v[2], v[3]);
-        merge32_sorted_i32(v[4], v[5]); merge32_sorted_i32(v[6], v[7]);
-        merge64_sorted_i32(v[0], v[1], v[2], v[3]);
-        merge64_sorted_i32(v[4], v[5], v[6], v[7]);
-        merge128_sorted_i32(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+        sort128_i32_zmm_regs(v);
         for (int i = 0; i < 4; ++i) _mm512_storeu_si512(reinterpret_cast<void*>(p + i * 16), v[i]);
         for (int i = 4; i < 8; ++i) if (ms[i]) _mm512_mask_storeu_epi32(p + i * 16, ms[i], v[i]);
         return;
@@ -674,22 +709,31 @@ inline ZmmPartResult<int32_t> partition_i32_zmm_l1(int32_t* __restrict data, siz
         w_lo += k; w_hi += (16 - k);
     }
 
+    if (i < n) {
+        const size_t rem = n - i;
+        const __mmask16 valid = static_cast<__mmask16>((1u << rem) - 1u);
+        __m512i v = _mm512_maskz_loadu_epi32(valid, data + i);
+        const __mmask16 m  = static_cast<__mmask16>((StrictLess ? _mm512_cmplt_epi32_mask(v, v_piv)
+                                                                : _mm512_cmple_epi32_mask(v, v_piv)) & valid);
+        const __mmask16 nm = static_cast<__mmask16>(valid & ~m);
+        if constexpr (TrackMinMax) {
+            v_min_l = _mm512_mask_min_epi32(v_min_l, m,  v_min_l, v);
+            v_max_l = _mm512_mask_max_epi32(v_max_l, m,  v_max_l, v);
+            v_min_r = _mm512_mask_min_epi32(v_min_r, nm, v_min_r, v);
+            v_max_r = _mm512_mask_max_epi32(v_max_r, nm, v_max_r, v);
+        }
+        const int k  = static_cast<int>(popcnt32(static_cast<uint32_t>(m)));
+        const int rk = static_cast<int>(rem) - k;
+        _mm512_mask_storeu_epi32(w_lo, static_cast<__mmask16>((1u << k) - 1u),  _mm512_maskz_compress_epi32(m, v));
+        _mm512_mask_storeu_epi32(w_hi, static_cast<__mmask16>((1u << rk) - 1u), _mm512_maskz_compress_epi32(nm, v));
+        w_lo += k;
+        w_hi += rk;
+    }
+
     int32_t mn_l = TrackMinMax ? _mm512_reduce_min_epi32(v_min_l) : 0;
     int32_t mx_l = TrackMinMax ? _mm512_reduce_max_epi32(v_max_l) : 1;
     int32_t mn_r = TrackMinMax ? _mm512_reduce_min_epi32(v_min_r) : 0;
     int32_t mx_r = TrackMinMax ? _mm512_reduce_max_epi32(v_max_r) : 1;
-
-    for (; i < n; ++i) {
-        const int32_t val = data[i];
-        bool go_left = StrictLess ? (val < pivot) : (val <= pivot);
-        if (go_left) {
-            *w_lo++ = val;
-            if constexpr (TrackMinMax) { if (val < mn_l) mn_l = val; if (val > mx_l) mx_l = val; }
-        } else {
-            *w_hi++ = val;
-            if constexpr (TrackMinMax) { if (val < mn_r) mn_r = val; if (val > mx_r) mx_r = val; }
-        }
-    }
 
     const size_t n_lo = static_cast<size_t>(w_lo - data);
     const size_t n_hi = n - n_lo;
@@ -785,22 +829,31 @@ inline ZmmPartResult<int64_t> partition_i64_zmm_l1(int64_t* __restrict data, siz
         w_lo += k; w_hi += (8 - k);
     }
 
+    if (i < n) {
+        const size_t rem = n - i;
+        const __mmask8 valid = static_cast<__mmask8>((1u << rem) - 1u);
+        __m512i v = _mm512_maskz_loadu_epi64(valid, data + i);
+        const __mmask8 m  = static_cast<__mmask8>((StrictLess ? _mm512_cmplt_epi64_mask(v, v_piv)
+                                                              : _mm512_cmple_epi64_mask(v, v_piv)) & valid);
+        const __mmask8 nm = static_cast<__mmask8>(valid & ~m);
+        if constexpr (TrackMinMax) {
+            v_min_l = _mm512_mask_min_epi64(v_min_l, m,  v_min_l, v);
+            v_max_l = _mm512_mask_max_epi64(v_max_l, m,  v_max_l, v);
+            v_min_r = _mm512_mask_min_epi64(v_min_r, nm, v_min_r, v);
+            v_max_r = _mm512_mask_max_epi64(v_max_r, nm, v_max_r, v);
+        }
+        const int k  = static_cast<int>(popcnt32(static_cast<uint32_t>(m)));
+        const int rk = static_cast<int>(rem) - k;
+        _mm512_mask_storeu_epi64(w_lo, static_cast<__mmask8>((1u << k) - 1u),  _mm512_maskz_compress_epi64(m, v));
+        _mm512_mask_storeu_epi64(w_hi, static_cast<__mmask8>((1u << rk) - 1u), _mm512_maskz_compress_epi64(nm, v));
+        w_lo += k;
+        w_hi += rk;
+    }
+
     int64_t mn_l = TrackMinMax ? _mm512_reduce_min_epi64(v_min_l) : 0;
     int64_t mx_l = TrackMinMax ? _mm512_reduce_max_epi64(v_max_l) : 1;
     int64_t mn_r = TrackMinMax ? _mm512_reduce_min_epi64(v_min_r) : 0;
     int64_t mx_r = TrackMinMax ? _mm512_reduce_max_epi64(v_max_r) : 1;
-
-    for (; i < n; ++i) {
-        const int64_t val = data[i];
-        bool go_left = StrictLess ? (val < pivot) : (val <= pivot);
-        if (go_left) {
-            *w_lo++ = val;
-            if constexpr (TrackMinMax) { if (val < mn_l) mn_l = val; if (val > mx_l) mx_l = val; }
-        } else {
-            *w_hi++ = val;
-            if constexpr (TrackMinMax) { if (val < mn_r) mn_r = val; if (val > mx_r) mx_r = val; }
-        }
-    }
 
     const size_t n_lo = static_cast<size_t>(w_lo - data);
     const size_t n_hi = n - n_lo;
@@ -817,20 +870,20 @@ inline ZmmPartResult<int64_t> partition_i64_zmm_l1(int64_t* __restrict data, siz
 // =============================================================================
 template <bool StrictLess, bool TrackMinMax, bool UseIntelCompressStore>
 inline ZmmPartResult<int32_t> partition_i32_zmm_core(int32_t* data, size_t n, int32_t pivot) noexcept {
-    if (n < 256) {
-        alignas(64) int32_t tmp[256];
+    if (n < 128) {
+        alignas(64) int32_t tmp[128];
         return partition_i32_zmm_l1<StrictLess, TrackMinMax>(data, n, pivot, tmp);
     }
-    alignas(64) int32_t edge[256];
-    std::memcpy(edge,       data,           128 * sizeof(int32_t));
-    std::memcpy(edge + 128, data + n - 128, 128 * sizeof(int32_t));
+    alignas(64) int32_t edge[128];
+    std::memcpy(edge,      data,          64 * sizeof(int32_t));
+    std::memcpy(edge + 64, data + n - 64, 64 * sizeof(int32_t));
 
     const __m512i v_piv = _mm512_set1_epi32(pivot);
     __m512i v_min_l = _mm512_set1_epi32(INT32_MAX), v_max_l = _mm512_set1_epi32(INT32_MIN);
     __m512i v_min_r = _mm512_set1_epi32(INT32_MAX), v_max_r = _mm512_set1_epi32(INT32_MIN);
 
-    int32_t* r_lo = data + 128;
-    int32_t* r_hi = data + n - 128;
+    int32_t* r_lo = data + 64;
+    int32_t* r_hi = data + n - 64;
     int32_t* w_lo = data;
     int32_t* w_hi = data + n;
 
@@ -932,51 +985,66 @@ inline ZmmPartResult<int32_t> partition_i32_zmm_core(int32_t* data, size_t n, in
         w_hi -= rk;
     };
 
-    while (r_lo + 128 <= r_hi) {
+    while (r_lo + 64 <= r_hi) {
         const bool take_left = static_cast<ptrdiff_t>(r_lo - w_lo) <= static_cast<ptrdiff_t>(w_hi - r_hi);
-        const int32_t* src0 = take_left ? r_lo : (r_hi - 64);
-        const int32_t* src1 = take_left ? (r_lo + 64) : (r_hi - 128);
-        r_lo += take_left ? 128 : 0;
-        r_hi -= take_left ? 0 : 128;
-        part4(src0);
-        part4(src1);
+        const int32_t* src = take_left ? r_lo : (r_hi - 64);
+        r_lo += take_left ? 64 : 0;
+        r_hi -= take_left ? 0 : 64;
+        part4(src);
     }
 
-    int32_t tail[128];
+    alignas(64) int32_t tail[64];
     const ptrdiff_t rem = r_hi - r_lo;
-    for (ptrdiff_t i = 0; i < rem; ++i) tail[i] = r_lo[i];
+    if (rem > 0) std::memcpy(tail, r_lo, static_cast<size_t>(rem) * sizeof(int32_t));
 
+    // Zero-branch finish: edge[0..64) via part4, edge[64..128) & tail[0..rem) via exact ZMM!
     part4(edge + 0);
-    part4(edge + 64);
-    part4(edge + 128);
-    part16_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 192)));
-    part16_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 208)));
-    part16_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 224)));
-    part16_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 240)));
+    part16_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 64)));
+    part16_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 80)));
+    part16_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 96)));
+    part16_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 112)));
+
+    ptrdiff_t ti = 0;
+    for (; ti + 16 <= rem; ti += 16) {
+        part16_exact(_mm512_load_si512(reinterpret_cast<const void*>(tail + ti)));
+    }
+    if (ti < rem) {
+        const size_t r = static_cast<size_t>(rem - ti);
+        const __mmask16 valid = static_cast<__mmask16>((1u << r) - 1u);
+        __m512i v = _mm512_maskz_loadu_epi32(valid, tail + ti);
+        const __mmask16 m  = static_cast<__mmask16>((StrictLess ? _mm512_cmplt_epi32_mask(v, v_piv)
+                                                                : _mm512_cmple_epi32_mask(v, v_piv)) & valid);
+        const __mmask16 nm = static_cast<__mmask16>(valid & ~m);
+        if constexpr (TrackMinMax) {
+            v_min_l = _mm512_mask_min_epi32(v_min_l, m,  v_min_l, v);
+            v_max_l = _mm512_mask_max_epi32(v_max_l, m,  v_max_l, v);
+            v_min_r = _mm512_mask_min_epi32(v_min_r, nm, v_min_r, v);
+            v_max_r = _mm512_mask_max_epi32(v_max_r, nm, v_max_r, v);
+        }
+        const int k  = static_cast<int>(popcnt32(static_cast<uint32_t>(m)));
+        const int rk = static_cast<int>(r) - k;
+        if constexpr (UseIntelCompressStore) {
+            _mm512_mask_compressstoreu_epi32(w_lo, m, v);
+            _mm512_mask_compressstoreu_epi32(w_hi - rk, nm, v);
+        } else {
+            _mm512_mask_storeu_epi32(w_lo,      static_cast<__mmask16>((1u << k) - 1u),  _mm512_maskz_compress_epi32(m, v));
+            _mm512_mask_storeu_epi32(w_hi - rk, static_cast<__mmask16>((1u << rk) - 1u), _mm512_maskz_compress_epi32(nm, v));
+        }
+        w_lo += k;
+        w_hi -= rk;
+    }
 
     int32_t mn_l = TrackMinMax ? _mm512_reduce_min_epi32(v_min_l) : 0;
     int32_t mx_l = TrackMinMax ? _mm512_reduce_max_epi32(v_max_l) : 1;
     int32_t mn_r = TrackMinMax ? _mm512_reduce_min_epi32(v_min_r) : 0;
     int32_t mx_r = TrackMinMax ? _mm512_reduce_max_epi32(v_max_r) : 1;
-
-    for (ptrdiff_t i = 0; i < rem; ++i) {
-        const int32_t val = tail[i];
-        bool go_left = StrictLess ? (val < pivot) : (val <= pivot);
-        if (go_left) {
-            *w_lo++ = val;
-            if constexpr (TrackMinMax) { if (val < mn_l) mn_l = val; if (val > mx_l) mx_l = val; }
-        } else {
-            *--w_hi = val;
-            if constexpr (TrackMinMax) { if (val < mn_r) mn_r = val; if (val > mx_r) mx_r = val; }
-        }
-    }
     return {static_cast<size_t>(w_lo - data), mn_l, mx_l, mn_r, mx_r};
 }
 
 template <bool StrictLess = true, bool TrackMinMax = false>
 inline ZmmPartResult<int32_t> partition_i32_zmm(int32_t* data, size_t n, int32_t pivot,
                                                 int32_t* hi_buf = nullptr) noexcept {
-    if (hi_buf != nullptr && n <= 8192) {
+    if (hi_buf != nullptr && n <= 2048) {
         return partition_i32_zmm_l1<StrictLess, TrackMinMax>(data, n, pivot, hi_buf);
     }
     if (singularity::cpu_features().is_intel) {
@@ -987,20 +1055,20 @@ inline ZmmPartResult<int32_t> partition_i32_zmm(int32_t* data, size_t n, int32_t
 
 template <bool StrictLess, bool TrackMinMax, bool UseIntelCompressStore>
 inline ZmmPartResult<int64_t> partition_i64_zmm_core(int64_t* data, size_t n, int64_t pivot) noexcept {
-    if (n < 128) {
-        alignas(64) int64_t tmp[128];
+    if (n < 64) {
+        alignas(64) int64_t tmp[64];
         return partition_i64_zmm_l1<StrictLess, TrackMinMax>(data, n, pivot, tmp);
     }
-    alignas(64) int64_t edge[128];
-    std::memcpy(edge,      data,          64 * sizeof(int64_t));
-    std::memcpy(edge + 64, data + n - 64, 64 * sizeof(int64_t));
+    alignas(64) int64_t edge[64];
+    std::memcpy(edge,      data,          32 * sizeof(int64_t));
+    std::memcpy(edge + 32, data + n - 32, 32 * sizeof(int64_t));
 
     const __m512i v_piv = _mm512_set1_epi64(pivot);
     __m512i v_min_l = _mm512_set1_epi64(INT64_MAX), v_max_l = _mm512_set1_epi64(INT64_MIN);
     __m512i v_min_r = _mm512_set1_epi64(INT64_MAX), v_max_r = _mm512_set1_epi64(INT64_MIN);
 
-    int64_t* r_lo = data + 64;
-    int64_t* r_hi = data + n - 64;
+    int64_t* r_lo = data + 32;
+    int64_t* r_hi = data + n - 32;
     int64_t* w_lo = data;
     int64_t* w_hi = data + n;
 
@@ -1102,51 +1170,65 @@ inline ZmmPartResult<int64_t> partition_i64_zmm_core(int64_t* data, size_t n, in
         w_hi -= rk;
     };
 
-    while (r_lo + 64 <= r_hi) {
+    while (r_lo + 32 <= r_hi) {
         const bool take_left = static_cast<ptrdiff_t>(r_lo - w_lo) <= static_cast<ptrdiff_t>(w_hi - r_hi);
-        const int64_t* src0 = take_left ? r_lo : (r_hi - 32);
-        const int64_t* src1 = take_left ? (r_lo + 32) : (r_hi - 64);
-        r_lo += take_left ? 64 : 0;
-        r_hi -= take_left ? 0 : 64;
-        part4(src0);
-        part4(src1);
+        const int64_t* src = take_left ? r_lo : (r_hi - 32);
+        r_lo += take_left ? 32 : 0;
+        r_hi -= take_left ? 0 : 32;
+        part4(src);
     }
 
-    int64_t tail[64];
+    alignas(64) int64_t tail[32];
     const ptrdiff_t rem = r_hi - r_lo;
-    for (ptrdiff_t i = 0; i < rem; ++i) tail[i] = r_lo[i];
+    if (rem > 0) std::memcpy(tail, r_lo, static_cast<size_t>(rem) * sizeof(int64_t));
 
     part4(edge + 0);
-    part4(edge + 32);
-    part4(edge + 64);
-    part8_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 96)));
-    part8_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 104)));
-    part8_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 112)));
-    part8_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 120)));
+    part8_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 32)));
+    part8_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 40)));
+    part8_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 48)));
+    part8_exact(_mm512_load_si512(reinterpret_cast<const void*>(edge + 56)));
+
+    ptrdiff_t ti = 0;
+    for (; ti + 8 <= rem; ti += 8) {
+        part8_exact(_mm512_load_si512(reinterpret_cast<const void*>(tail + ti)));
+    }
+    if (ti < rem) {
+        const size_t r = static_cast<size_t>(rem - ti);
+        const __mmask8 valid = static_cast<__mmask8>((1u << r) - 1u);
+        __m512i v = _mm512_maskz_loadu_epi64(valid, tail + ti);
+        const __mmask8 m  = static_cast<__mmask8>((StrictLess ? _mm512_cmplt_epi64_mask(v, v_piv)
+                                                              : _mm512_cmple_epi64_mask(v, v_piv)) & valid);
+        const __mmask8 nm = static_cast<__mmask8>(valid & ~m);
+        if constexpr (TrackMinMax) {
+            v_min_l = _mm512_mask_min_epi64(v_min_l, m,  v_min_l, v);
+            v_max_l = _mm512_mask_max_epi64(v_max_l, m,  v_max_l, v);
+            v_min_r = _mm512_mask_min_epi64(v_min_r, nm, v_min_r, v);
+            v_max_r = _mm512_mask_max_epi64(v_max_r, nm, v_max_r, v);
+        }
+        const int k  = static_cast<int>(popcnt32(static_cast<uint32_t>(m)));
+        const int rk = static_cast<int>(r) - k;
+        if constexpr (UseIntelCompressStore) {
+            _mm512_mask_compressstoreu_epi64(w_lo, m, v);
+            _mm512_mask_compressstoreu_epi64(w_hi - rk, nm, v);
+        } else {
+            _mm512_mask_storeu_epi64(w_lo,      static_cast<__mmask8>((1u << k) - 1u),  _mm512_maskz_compress_epi64(m, v));
+            _mm512_mask_storeu_epi64(w_hi - rk, static_cast<__mmask8>((1u << rk) - 1u), _mm512_maskz_compress_epi64(nm, v));
+        }
+        w_lo += k;
+        w_hi -= rk;
+    }
 
     int64_t mn_l = TrackMinMax ? _mm512_reduce_min_epi64(v_min_l) : 0;
     int64_t mx_l = TrackMinMax ? _mm512_reduce_max_epi64(v_max_l) : 1;
     int64_t mn_r = TrackMinMax ? _mm512_reduce_min_epi64(v_min_r) : 0;
     int64_t mx_r = TrackMinMax ? _mm512_reduce_max_epi64(v_max_r) : 1;
-
-    for (ptrdiff_t i = 0; i < rem; ++i) {
-        const int64_t val = tail[i];
-        bool go_left = StrictLess ? (val < pivot) : (val <= pivot);
-        if (go_left) {
-            *w_lo++ = val;
-            if constexpr (TrackMinMax) { if (val < mn_l) mn_l = val; if (val > mx_l) mx_l = val; }
-        } else {
-            *--w_hi = val;
-            if constexpr (TrackMinMax) { if (val < mn_r) mn_r = val; if (val > mx_r) mx_r = val; }
-        }
-    }
     return {static_cast<size_t>(w_lo - data), mn_l, mx_l, mn_r, mx_r};
 }
 
 template <bool StrictLess = true, bool TrackMinMax = false>
 inline ZmmPartResult<int64_t> partition_i64_zmm(int64_t* data, size_t n, int64_t pivot,
                                                 int64_t* hi_buf = nullptr) noexcept {
-    if (hi_buf != nullptr && n <= 4096) {
+    if (hi_buf != nullptr && n <= 1024) {
         return partition_i64_zmm_l1<StrictLess, TrackMinMax>(data, n, pivot, hi_buf);
     }
     if (singularity::cpu_features().is_intel) {
@@ -1200,11 +1282,16 @@ inline ZmmPivot<int32_t> select_pivot_zmm_i32(const int32_t* a, size_t n) noexce
         __m512i v2 = _mm512_loadu_si512(reinterpret_cast<const void*>(a + n - 16));
         med16 = sort16_i32_reg(med3_zmm_i32(v0, v1, v2));
     }
-    alignas(64) int32_t s[16];
-    _mm512_store_si512(reinterpret_cast<void*>(s), med16);
-    const int32_t p = s[7];
-    const bool likely_min = (s[0] == p);
-    const bool heavy_dup  = likely_min || (s[4] == p && s[11] == p);
+    // Pure register extraction (0 stack store-forwarding stall!)
+    const __m128i q0 = _mm512_castsi512_si128(med16);
+    const __m128i q1 = _mm512_extracti32x4_epi32(med16, 1);
+    const __m128i q2 = _mm512_extracti32x4_epi32(med16, 2);
+    const int32_t s0  = _mm_cvtsi128_si32(q0);
+    const int32_t s4  = _mm_cvtsi128_si32(q1);
+    const int32_t p   = _mm_extract_epi32(q1, 3);
+    const int32_t s11 = _mm_extract_epi32(q2, 3);
+    const bool likely_min = (s0 == p);
+    const bool heavy_dup  = likely_min || (s4 == p && s11 == p);
     return {p, heavy_dup, likely_min};
 }
 
@@ -1231,11 +1318,15 @@ inline ZmmPivot<int64_t> select_pivot_zmm_i64(const int64_t* a, size_t n) noexce
         __m512i v2 = _mm512_loadu_si512(reinterpret_cast<const void*>(a + n - 8));
         med8 = sort8_i64_reg(med3_zmm_i64(v0, v1, v2));
     }
-    alignas(64) int64_t s[8];
-    _mm512_store_si512(reinterpret_cast<void*>(s), med8);
-    const int64_t p = s[3];
-    const bool likely_min = (s[0] == p);
-    const bool heavy_dup  = likely_min || (s[2] == p && s[5] == p);
+    const __m128i q0 = _mm512_castsi512_si128(med8);
+    const __m128i q1 = _mm512_extracti32x4_epi32(med8, 1);
+    const __m128i q2 = _mm512_extracti32x4_epi32(med8, 2);
+    const int64_t s0 = _mm_cvtsi128_si64(q0);
+    const int64_t s2 = _mm_cvtsi128_si64(q1);
+    const int64_t p  = _mm_extract_epi64(q1, 1);
+    const int64_t s5 = _mm_extract_epi64(q2, 1);
+    const bool likely_min = (s0 == p);
+    const bool heavy_dup  = likely_min || (s2 == p && s5 == p);
     return {p, heavy_dup, likely_min};
 }
 
