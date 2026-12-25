@@ -82,7 +82,7 @@ jobs:
           ./build/sota_head_to_head | tee build/sota_linux_log.txt
 
       - name: Upload SOTA Benchmark Log & CSV Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-sota-results
           path: |
