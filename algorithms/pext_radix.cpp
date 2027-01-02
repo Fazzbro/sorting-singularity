@@ -639,16 +639,35 @@ inline void pext_single_pass_u16_64(T* data, size_t n, uint64_t diff, uint64_t f
     alignas(64) uint16_t c0[8192];
     std::memset(c0, 0, static_cast<size_t>(num_bins) * sizeof(uint16_t));
 
+    const bool need_sign_xor = std::is_signed_v<T> && ((diff & 0x8000000000000000ULL) != 0ULL);
     size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        ++c0[static_cast<uint32_t>(_pext_u64(to_ord64(data[i + 0]), diff))];
-        ++c0[static_cast<uint32_t>(_pext_u64(to_ord64(data[i + 1]), diff))];
-        ++c0[static_cast<uint32_t>(_pext_u64(to_ord64(data[i + 2]), diff))];
-        ++c0[static_cast<uint32_t>(_pext_u64(to_ord64(data[i + 3]), diff))];
+    if (!need_sign_xor) {
+        for (; i + 4 <= n; i += 4) {
+            ++c0[static_cast<uint32_t>(_pext_u64(static_cast<uint64_t>(data[i + 0]), diff))];
+            ++c0[static_cast<uint32_t>(_pext_u64(static_cast<uint64_t>(data[i + 1]), diff))];
+            ++c0[static_cast<uint32_t>(_pext_u64(static_cast<uint64_t>(data[i + 2]), diff))];
+            ++c0[static_cast<uint32_t>(_pext_u64(static_cast<uint64_t>(data[i + 3]), diff))];
+        }
+        for (; i < n; ++i) {
+            ++c0[static_cast<uint32_t>(_pext_u64(static_cast<uint64_t>(data[i]), diff))];
+        }
+    } else {
+        for (; i + 4 <= n; i += 4) {
+            ++c0[static_cast<uint32_t>(_pext_u64(to_ord64(data[i + 0]), diff))];
+            ++c0[static_cast<uint32_t>(_pext_u64(to_ord64(data[i + 1]), diff))];
+            ++c0[static_cast<uint32_t>(_pext_u64(to_ord64(data[i + 2]), diff))];
+            ++c0[static_cast<uint32_t>(_pext_u64(to_ord64(data[i + 3]), diff))];
+        }
+        for (; i < n; ++i) {
+            ++c0[static_cast<uint32_t>(_pext_u64(to_ord64(data[i]), diff))];
+        }
     }
-    for (; i < n; ++i) {
-        ++c0[static_cast<uint32_t>(_pext_u64(to_ord64(data[i]), diff))];
-    }
+
+    const uint64_t out_fixed = (!need_sign_xor && std::is_signed_v<T>) ? (fixed_bits ^ 0x8000000000000000ULL) : fixed_bits;
+    auto bin_to_val = [&](uint32_t idx) noexcept -> T {
+        if (!need_sign_xor) return static_cast<T>(_pdep_u64(static_cast<uint64_t>(idx), diff) | out_fixed);
+        return from_ord64<T>(_pdep_u64(static_cast<uint64_t>(idx), diff) | fixed_bits);
+    };
 
     size_t pos = 0;
     uint32_t b = 0;
@@ -661,7 +680,7 @@ inline void pext_single_pass_u16_64(T* data, size_t n, uint64_t diff, uint64_t f
             const uint32_t j = ctz32(nz);
             nz &= (nz - 1u);
             uint32_t cnt = c0[b + j];
-            const T val = from_ord64<T>(_pdep_u64(static_cast<uint64_t>(b + j), diff) | fixed_bits);
+            const T val = bin_to_val(b + j);
             if (cnt >= 8) {
                 const __m512i vv = _mm512_set1_epi64(static_cast<int64_t>(val));
                 while (cnt >= 8) {
@@ -686,7 +705,7 @@ inline void pext_single_pass_u16_64(T* data, size_t n, uint64_t diff, uint64_t f
             const uint32_t j = ctz32(nz) >> 1;
             nz &= (nz - 1u);
             uint32_t cnt = c0[b + j];
-            const T val = from_ord64<T>(_pdep_u64(static_cast<uint64_t>(b + j), diff) | fixed_bits);
+            const T val = bin_to_val(b + j);
             if (cnt >= 4) {
                 const __m256i vv = _mm256_set1_epi64x(static_cast<int64_t>(val));
                 while (cnt >= 4) {
@@ -700,7 +719,7 @@ inline void pext_single_pass_u16_64(T* data, size_t n, uint64_t diff, uint64_t f
     for (; b < num_bins; ++b) {
         uint32_t cnt = c0[b];
         if (cnt == 0) continue;
-        const T val = from_ord64<T>(_pdep_u64(static_cast<uint64_t>(b), diff) | fixed_bits);
+        const T val = bin_to_val(b);
         while (cnt-- > 0) data[pos++] = val;
     }
 }
@@ -874,22 +893,17 @@ void pext_msd_inplace_64_blk(T* data, size_t n, const uint64_t* masks, const uin
     const uint64_t rem_all = rem_masks[pass_idx];
     const unsigned rem_k = popcnt64(rem_all);
 
-    // 1. L1-resident 1-pass PEXT/PDEP for narrow rem_k <= 12 when dense enough (<= 8 KB u16 histogram!)
-    if (rem_k <= 12u && n <= 65535u && n >= (size_t(1) << rem_k) / 2u && n >= 128u) {
-        const uint64_t fixed = to_ord64(data[0]) & ~rem_all;
-        pext_single_pass_u16_64(data, n, rem_all, fixed);
-        return;
-    }
-    // 2. PextRadix v3/v5 L1-Resident Branchless Micro-LSD (rem_k in [11..16], 256 <= n <= 8192):
-    //    Replaces 8-16 KB sparse memset+scan with <=1 KB histogram + 2 L1 passes (crushes 21-24 bit Morton!)
-    if (rem_k >= 11u && rem_k <= 16u && n <= kMicroLsdMaxN && n >= 256u) {
-        pext_micro_lsd_2pass_64(data, n, rem_all, rem_k);
-        return;
-    }
-    // 3. Large dense bucket with rem_k in [11..13] (e.g., 10M Morton: n ~ 39062 <= 65535)
+    // 1. L1-resident 1-pass PEXT/PDEP for narrow rem_k <= 13 when dense enough (<= 16 KB u16 histogram!)
+    //    Eliminates 6+7 micro-LSD store-forwarding stalls on morton_3d_21bit (n~3906, rem_k=13)!
     if (rem_k <= 13u && n <= 65535u && n >= (size_t(1) << rem_k) / 4u && n >= 128u) {
         const uint64_t fixed = to_ord64(data[0]) & ~rem_all;
         pext_single_pass_u16_64(data, n, rem_all, fixed);
+        return;
+    }
+    // 2. PextRadix v3/v5 L1-Resident Branchless Micro-LSD (rem_k in [14..16], 256 <= n <= 8192):
+    //    Replaces 32-128 KB sparse memset+scan with <=1 KB histogram + 2 L1 passes (crushes 24-bit Morton!)
+    if (rem_k >= 11u && rem_k <= 16u && n <= kMicroLsdMaxN && n >= 256u) {
+        pext_micro_lsd_2pass_64(data, n, rem_all, rem_k);
         return;
     }
     if (rem_k <= 16u && n <= 0xFFFFFFFFULL && (rem_k <= 12u ? (n >= (size_t(1) << rem_k) / 2u && n >= 128u) : (n >= (size_t(1) << rem_k) * 4u))) {

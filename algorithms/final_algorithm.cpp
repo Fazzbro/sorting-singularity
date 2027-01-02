@@ -18,9 +18,13 @@
 #include "singularity/singularity_sort.hpp"
 #include "singularity/cpu_dispatch.hpp"
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
+#include <functional>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -1899,11 +1903,9 @@ void cmp_i32_loop_zmm(int32_t* a, size_t n, int bad_allowed, bool leftmost, int3
         }
 
         // Dense fast path:
-        //   - Intel: hardware vpcompressd [mem]{k} all the way down (ZERO memcpy tax!)
-        //   - AMD Zen 4/5: branchless unmasked L1 partitioner for n <= 8192 (32 KB fits 48 KB Zen 5 L1D!)
-        const auto pr = (!UseIntel && n <= 8192)
-            ? avx512::partition_i32_zmm_l1<true, false>(a, n, pivot, hi_buf)
-            : avx512::partition_i32_zmm_core<true, false, UseIntel>(a, n, pivot);
+        //   - Intel: hardware vpcompressd [mem]{k} (ZERO memcpy tax!)
+        //   - AMD Zen 4/5: Zero-STLF vpcompressd + vpexpandd unmasked 64B stores (ZERO rbuf, ZERO memcpy tax!)
+        const auto pr = avx512::partition_i32_zmm_core<true, false, UseIntel>(a, n, pivot);
         size_t l_size = pr.split;
         size_t r_start = pr.split;
         size_t r_size = n - pr.split;
@@ -2093,9 +2095,7 @@ void cmp_i64_loop_zmm(int64_t* a, size_t n, int bad_allowed, bool leftmost, int6
             continue;
         }
 
-        const auto pr = (!UseIntel && n <= 4096)
-            ? avx512::partition_i64_zmm_l1<true, false>(a, n, pivot, hi_buf)
-            : avx512::partition_i64_zmm_core<true, false, UseIntel>(a, n, pivot);
+        const auto pr = avx512::partition_i64_zmm_core<true, false, UseIntel>(a, n, pivot);
         size_t l_size = pr.split;
         size_t r_start = pr.split;
         size_t r_size = n - pr.split;
@@ -2312,8 +2312,7 @@ void cmp_i32_loop(int32_t* a, size_t n, int bad_allowed, bool leftmost) noexcept
     if (singularity::cpu_features().is_intel) {
         cmp_i32_loop_zmm<true>(a, n, bad_allowed, leftmost, nullptr);
     } else {
-        alignas(64) int32_t hi_storage[8192 + 16];
-        cmp_i32_loop_zmm<false>(a, n, bad_allowed, leftmost, hi_storage);
+        cmp_i32_loop_zmm<false>(a, n, bad_allowed, leftmost, nullptr);
     }
 #else
     alignas(64) int32_t hi_storage[4096 + 16];
@@ -2458,8 +2457,7 @@ void cmp_i64_loop(int64_t* a, size_t n, int bad_allowed, bool leftmost) noexcept
     if (singularity::cpu_features().is_intel) {
         cmp_i64_loop_zmm<true>(a, n, bad_allowed, leftmost, nullptr);
     } else {
-        alignas(64) int64_t hi_storage[4096 + 8];
-        cmp_i64_loop_zmm<false>(a, n, bad_allowed, leftmost, hi_storage);
+        cmp_i64_loop_zmm<false>(a, n, bad_allowed, leftmost, nullptr);
     }
 #else
     alignas(64) int64_t hi_storage[2048 + 8];
@@ -3608,9 +3606,7 @@ void cmp_f32_loop_zmm(float* a, size_t n, int bad_allowed, bool leftmost, float*
             else { cmp_f32_loop_zmm<UseIntel>(a + l_size, r_size, bad_allowed, false, hi_buf); n = l_size; }
             continue;
         }
-        const auto pr = (!UseIntel && n <= 8192)
-            ? avx512::partition_f32_zmm_l1<true, false>(a, n, pivot, hi_buf)
-            : avx512::partition_f32_zmm_core<true, false, UseIntel>(a, n, pivot);
+        const auto pr = avx512::partition_f32_zmm_core<true, false, UseIntel>(a, n, pivot);
         size_t l_size = pr.split, r_start = pr.split, r_size = n - pr.split;
         if (l_size == 0) {
             if (r_size <= 1) return;
@@ -3698,9 +3694,8 @@ void singularity_sort_cmp_f32(float* data, size_t n) {
                     if (split > 1) final_detail::cmp_f32_loop_zmm<true>(data, split, budget, true, nullptr);
                     if (n - split > 1) final_detail::cmp_f32_loop_zmm<true>(data + split, n - split, budget, split == 0, nullptr);
                 } else {
-                    alignas(64) float hi_storage[8192 + 16];
-                    if (split > 1) final_detail::cmp_f32_loop_zmm<false>(data, split, budget, true, hi_storage);
-                    if (n - split > 1) final_detail::cmp_f32_loop_zmm<false>(data + split, n - split, budget, split == 0, hi_storage);
+                    if (split > 1) final_detail::cmp_f32_loop_zmm<false>(data, split, budget, true, nullptr);
+                    if (n - split > 1) final_detail::cmp_f32_loop_zmm<false>(data + split, n - split, budget, split == 0, nullptr);
                 }
                 return;
             }
@@ -3710,8 +3705,7 @@ void singularity_sort_cmp_f32(float* data, size_t n) {
             if (singularity::cpu_features().is_intel) {
                 final_detail::cmp_f32_loop_zmm<true>(data, n, final_detail::log2_floor(n) + 1, true, nullptr);
             } else {
-                alignas(64) float hi_storage[8192 + 16];
-                final_detail::cmp_f32_loop_zmm<false>(data, n, final_detail::log2_floor(n) + 1, true, hi_storage);
+                final_detail::cmp_f32_loop_zmm<false>(data, n, final_detail::log2_floor(n) + 1, true, nullptr);
             }
             return;
         }
@@ -3966,6 +3960,85 @@ void singularity_sort_str16(FixedStr16* data, size_t n) {
 }
 
 namespace {
+// Lightweight Persistent 3-Worker Pool (TSan-clean, zero pthread_create/join overhead per sort!)
+class SingularityPool4 {
+public:
+    static SingularityPool4& instance() {
+        static SingularityPool4 pool;
+        return pool;
+    }
+
+    template <typename Fn>
+    void parallel_for(unsigned num_threads, Fn&& fn) {
+        if (num_threads <= 1) { fn(0u); return; }
+        std::unique_lock<std::mutex> api_lk(api_mtx_);
+        ensure_workers(num_threads - 1);
+        const unsigned active = std::min<unsigned>(num_threads - 1, static_cast<unsigned>(workers_.size()));
+        {
+            std::lock_guard<std::mutex> lk(mtx_);
+            current_fn_ = [&](unsigned tid) { fn(tid); };
+            active_count_ = active;
+            remaining_.store(active, std::memory_order_relaxed);
+            ++gen_;
+        }
+        cv_start_.notify_all();
+        fn(0u);
+        {
+            std::unique_lock<std::mutex> lk(mtx_);
+            cv_done_.wait(lk, [&] { return remaining_.load(std::memory_order_acquire) == 0; });
+            current_fn_ = nullptr;
+        }
+    }
+
+    ~SingularityPool4() {
+        {
+            std::lock_guard<std::mutex> lk(mtx_);
+            stop_ = true;
+            ++gen_;
+        }
+        cv_start_.notify_all();
+        for (auto& th : workers_) if (th.joinable()) th.join();
+    }
+
+private:
+    void ensure_workers(unsigned needed) {
+        while (workers_.size() < needed) {
+            const unsigned tid = static_cast<unsigned>(workers_.size() + 1);
+            workers_.emplace_back([this, tid]() {
+                uint64_t my_gen = 0;
+                while (true) {
+                    std::function<void(unsigned)> job;
+                    {
+                        std::unique_lock<std::mutex> lk(mtx_);
+                        cv_start_.wait(lk, [&] { return gen_ != my_gen; });
+                        if (stop_) return;
+                        my_gen = gen_;
+                        if (tid <= active_count_) job = current_fn_;
+                    }
+                    if (job) {
+                        job(tid);
+                        if (remaining_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+                            std::lock_guard<std::mutex> lk(mtx_);
+                            cv_done_.notify_one();
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    std::mutex api_mtx_;
+    std::mutex mtx_;
+    std::condition_variable cv_start_;
+    std::condition_variable cv_done_;
+    std::vector<std::thread> workers_;
+    std::function<void(unsigned)> current_fn_;
+    unsigned active_count_ = 0;
+    std::atomic<unsigned> remaining_{0};
+    uint64_t gen_ = 0;
+    bool stop_ = false;
+};
+
 // Strictly O(1)-space SIMD-vectorized range swap for in-place parallel partitioning!
 inline void swap_ranges_simd_i32(int32_t* __restrict a, int32_t* __restrict b, size_t len) noexcept {
     size_t i = 0;
@@ -3987,7 +4060,7 @@ inline void swap_ranges_simd_i32(int32_t* __restrict a, int32_t* __restrict b, s
 }
 
 // Strictly O(1)-space In-Place K-Thread Parallel Partition (K in {2, 4}):
-// Eliminates the 1-thread Amdahl bottleneck on Pass 1 & Pass 2 for 10M+ arrays!
+// Eliminates the 1-thread Amdahl bottleneck on Pass 1 for 10M+ arrays using persistent SingularityPool4!
 template <int K>
 inline size_t parallel_partition_inplace_i32(int32_t* data, size_t n, int32_t pivot) noexcept {
     auto part_chunk = [](int32_t* p, size_t len, int32_t piv) noexcept -> size_t {
@@ -4004,14 +4077,10 @@ inline size_t parallel_partition_inplace_i32(int32_t* data, size_t n, int32_t pi
     size_t c_beg[K + 1], a_len[K];
     for (int t = 0; t <= K; ++t) c_beg[t] = (n * static_cast<size_t>(t)) / static_cast<size_t>(K);
 
-    std::thread workers[K - 1];
-    for (int t = 1; t < K; ++t) {
-        workers[t - 1] = std::thread([&, t]() {
-            a_len[t] = part_chunk(data + c_beg[t], c_beg[t + 1] - c_beg[t], pivot);
-        });
-    }
-    a_len[0] = part_chunk(data + c_beg[0], c_beg[1] - c_beg[0], pivot);
-    for (int t = 0; t < K - 1; ++t) workers[t].join();
+    SingularityPool4::instance().parallel_for(static_cast<unsigned>(K), [&](unsigned tid) {
+        const size_t t = static_cast<size_t>(tid);
+        a_len[t] = part_chunk(data + c_beg[t], c_beg[t + 1] - c_beg[t], pivot);
+    });
 
     size_t total_l = 0;
     for (int t = 0; t < K; ++t) total_l += a_len[t];
@@ -4051,11 +4120,13 @@ inline size_t parallel_partition_inplace_i32(int32_t* data, size_t n, int32_t pi
         if (loff == bad_l[li].len) { ++li; loff = 0; }
     }
 
-    // Execute disjoint SIMD swaps in parallel across up to K threads!
+    // Execute disjoint SIMD swaps in parallel across persistent SingularityPool4!
     size_t total_swap = 0;
     for (int j = 0; j < nj; ++j) total_swap += jobs[j].len;
     if (total_swap >= 131072u && K >= 2) {
-        auto run_slice = [&](size_t s_beg, size_t s_end) noexcept {
+        SingularityPool4::instance().parallel_for(static_cast<unsigned>(K), [&](unsigned tid) {
+            const size_t s_beg = (total_swap * static_cast<size_t>(tid)) / static_cast<size_t>(K);
+            const size_t s_end = (total_swap * static_cast<size_t>(tid + 1u)) / static_cast<size_t>(K);
             size_t pos = 0;
             for (int j = 0; j < nj; ++j) {
                 const size_t j_end = pos + jobs[j].len;
@@ -4066,15 +4137,7 @@ inline size_t parallel_partition_inplace_i32(int32_t* data, size_t n, int32_t pi
                 }
                 pos = j_end;
             }
-        };
-        std::thread sw[K - 1];
-        for (int t = 1; t < K; ++t) {
-            const size_t sb = (total_swap * static_cast<size_t>(t)) / static_cast<size_t>(K);
-            const size_t se = (total_swap * static_cast<size_t>(t + 1)) / static_cast<size_t>(K);
-            sw[t - 1] = std::thread([=]() { run_slice(sb, se); });
-        }
-        run_slice(0, total_swap / static_cast<size_t>(K));
-        for (int t = 0; t < K - 1; ++t) sw[t].join();
+        });
     } else {
         for (int j = 0; j < nj; ++j) {
             swap_ranges_simd_i32(data + jobs[j].p, data + jobs[j].q, jobs[j].len);
@@ -4111,7 +4174,7 @@ void singularity_sort_parallel_i32(int32_t* data, size_t n) {
         return;
     }
 
-    // Pass 2: Direct 2-thread partition (1 per half — zero extra swap pass!)
+    // Pass 2: Direct 2-thread partition (1 per half via persistent pool!)
     auto part_direct = [](int32_t* p, size_t len, int32_t piv) noexcept -> size_t {
 #if defined(__AVX512F__)
         return avx512::partition_i32_zmm<true, false>(p, len, piv, nullptr).split;
@@ -4120,19 +4183,15 @@ void singularity_sort_parallel_i32(int32_t* data, size_t n) {
 #endif
     };
     size_t m1 = 0, m3 = 0;
-    {
-        std::thread t_right([&]() { m3 = mid + part_direct(data + mid, n - mid, q3); });
-        m1 = part_direct(data, mid, q1);
-        t_right.join();
-    }
+    SingularityPool4::instance().parallel_for(2u, [&](unsigned tid) {
+        if (tid == 0u) m1 = part_direct(data, mid, q1);
+        else           m3 = mid + part_direct(data + mid, n - mid, q3);
+    });
 
-    std::thread w1([&]() { singularity_sort_cmp_i32(data + m1,  mid - m1); });
-    std::thread w2([&]() { singularity_sort_cmp_i32(data + mid, m3 - mid); });
-    std::thread w3([&]() { singularity_sort_cmp_i32(data + m3,  n - m3); });
-    singularity_sort_cmp_i32(data, m1);
-    w1.join();
-    w2.join();
-    w3.join();
+    const size_t b[5] = {0, m1, mid, m3, n};
+    SingularityPool4::instance().parallel_for(4u, [&](unsigned tid) {
+        singularity_sort_cmp_i32(data + b[tid], b[tid + 1] - b[tid]);
+    });
 }
 
 void singularity_sort_parallel_key_i32(int32_t* data, size_t n) {
@@ -4168,19 +4227,15 @@ void singularity_sort_parallel_key_i32(int32_t* data, size_t n) {
 #endif
     };
     size_t m1 = 0, m3 = 0;
-    {
-        std::thread t_right([&]() { m3 = mid + part_direct(data + mid, n - mid, q3); });
-        m1 = part_direct(data, mid, q1);
-        t_right.join();
-    }
+    SingularityPool4::instance().parallel_for(2u, [&](unsigned tid) {
+        if (tid == 0u) m1 = part_direct(data, mid, q1);
+        else           m3 = mid + part_direct(data + mid, n - mid, q3);
+    });
 
-    std::thread w1([&]() { singularity_sort_key_i32(data + m1,  mid - m1); });
-    std::thread w2([&]() { singularity_sort_key_i32(data + mid, m3 - mid); });
-    std::thread w3([&]() { singularity_sort_key_i32(data + m3,  n - m3); });
-    singularity_sort_key_i32(data, m1);
-    w1.join();
-    w2.join();
-    w3.join();
+    const size_t b[5] = {0, m1, mid, m3, n};
+    SingularityPool4::instance().parallel_for(4u, [&](unsigned tid) {
+        singularity_sort_key_i32(data + b[tid], b[tid + 1] - b[tid]);
+    });
 }
 
 void singularity_sort_cmp_u32(uint32_t* data, size_t n) {

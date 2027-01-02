@@ -654,19 +654,73 @@ inline void sort64_i64_zmm_regs(__m512i v[8]) noexcept {
     merge64_sorted_i64(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
 }
 
+inline void sort_cols16_i64(__m512i v[16]) noexcept {
+    auto ce = [&](int i, int j) noexcept { cmp_exch_i64(v[i], v[j]); };
+    ce(0,1); ce(2,3); ce(4,5); ce(6,7); ce(8,9); ce(10,11); ce(12,13); ce(14,15);
+    ce(0,2); ce(1,3); ce(4,6); ce(5,7); ce(8,10); ce(9,11); ce(12,14); ce(13,15);
+    ce(0,4); ce(1,5); ce(2,6); ce(3,7); ce(8,12); ce(9,13); ce(10,14); ce(11,15);
+    ce(0,8); ce(1,9); ce(2,10); ce(3,11); ce(4,12); ce(5,13); ce(6,14); ce(7,15);
+    ce(5,10); ce(6,9); ce(3,12); ce(13,14); ce(7,11); ce(1,2); ce(4,8);
+    ce(1,4); ce(7,13); ce(2,8); ce(11,14);
+    ce(2,4); ce(5,6); ce(9,10); ce(11,13); ce(3,8); ce(7,12);
+    ce(6,8); ce(10,12); ce(3,5); ce(7,9);
+    ce(3,4); ce(5,6); ce(7,8); ce(9,10); ce(11,12);
+    ce(6,7); ce(8,9);
+}
+
+inline void bitonic_merge_cols16_i64(__m512i v[16]) noexcept {
+    for (int i = 0; i < 8; ++i) cmp_exch_i64(v[i], v[i + 8]);
+    for (int i = 0; i < 4; ++i) { cmp_exch_i64(v[i], v[i + 4]); cmp_exch_i64(v[i + 8], v[i + 12]); }
+    for (int g = 0; g < 16; g += 4) { cmp_exch_i64(v[g], v[g + 2]); cmp_exch_i64(v[g + 1], v[g + 3]); }
+    for (int i = 0; i < 16; i += 2) cmp_exch_i64(v[i], v[i + 1]);
+}
+
+// Singularity-VQ v5.6: Full-Vertical 16x8 Column-First Sort128 (i64)
+// ZERO vpermq index tables, ZERO horizontal merge16/32/64/128!
 inline void sort128_i64_zmm_regs(__m512i v[16]) noexcept {
-    sort64_i64_zmm_regs(v);
-    sort64_i64_zmm_regs(v + 8);
-    // In-place bitonic split (17 ZMMs live -> 0 stack spills!)
+    sort_cols16_i64(v);
+    // Stage A (8->4 cols of 32)
     for (int i = 0; i < 8; ++i) {
-        __m512i a  = v[i];
-        __m512i rb = reverse8_i64(v[15 - i]);
-        v[i]      = _mm512_min_epi64(a, rb);
-        v[15 - i] = _mm512_max_epi64(a, rb);
+        __m512i a = v[i], b = v[15 - i];
+        v[i]      = _mm512_mask_mov_epi64(a, 0xAAu, b);
+        v[15 - i] = _mm512_mask_mov_epi64(b, 0xAAu, a);
     }
-    merge64_from_bitonic_i64(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
-    merge64_from_bitonic_i64(v[15], v[14], v[13], v[12], v[11], v[10], v[9], v[8]);
-    for (int i = 0; i < 4; ++i) std::swap(v[8 + i], v[15 - i]);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap1_i64(v[r], 0xAAu);
+    bitonic_merge_cols16_i64(v);
+
+    // Stage B (4->2 cols of 64)
+    for (int i = 0; i < 8; ++i) {
+        __m512i a = v[i], b = v[15 - i];
+        __m512i ar = _mm512_shuffle_epi32(a, _MM_PERM_BADC);
+        __m512i br = _mm512_shuffle_epi32(b, _MM_PERM_BADC);
+        v[i]      = _mm512_mask_mov_epi64(a, 0xCCu, br);
+        v[15 - i] = _mm512_mask_mov_epi64(b, 0xCCu, ar);
+    }
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap2_i64(v[r], 0xCCu);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap1_i64(v[r], 0xAAu);
+    bitonic_merge_cols16_i64(v);
+
+    // Stage C (2->1 col of 128): 1-cycle imm8 vpermq (ZERO index table!), 100% sorted before transpose!
+    for (int i = 0; i < 8; ++i) {
+        __m512i a = v[i], b = v[15 - i];
+        __m512i ar = _mm512_permutex_epi64(a, 0x1B);
+        __m512i br = _mm512_permutex_epi64(b, 0x1B);
+        v[i]      = _mm512_mask_mov_epi64(a, 0xF0u, br);
+        v[15 - i] = _mm512_mask_mov_epi64(b, 0xF0u, ar);
+    }
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap4_i64(v[r], 0xF0u);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap2_i64(v[r], 0xCCu);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap1_i64(v[r], 0xAAu);
+    bitonic_merge_cols16_i64(v);
+
+    transpose8x8_i64(v);
+    transpose8x8_i64(v + 8);
+    __m512i out[16];
+    for (int c = 0; c < 8; ++c) {
+        out[2 * c + 0] = v[c];
+        out[2 * c + 1] = v[8 + c];
+    }
+    for (int i = 0; i < 16; ++i) v[i] = out[i];
 }
 
 inline __mmask8 mask8_for(size_t n, size_t offset) noexcept {
@@ -1102,25 +1156,6 @@ inline ZmmPartResult<int32_t> partition_i32_zmm_core(int32_t* data, size_t n, in
     int32_t* w_lo = data;
     int32_t* w_hi = data + n;
 
-    // Compact 576B (9 cache lines) L1 Right-Staging Buffer for AMD Zen 4/5 (zero masked stores!)
-    alignas(64) int32_t rbuf[144];
-    size_t r_tail = 0;
-
-    auto flush_rbuf = [&]() noexcept {
-        if (r_tail >= 64) {
-            w_hi -= 64;
-            _mm512_storeu_si512(reinterpret_cast<void*>(w_hi + 0),  _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 0)));
-            _mm512_storeu_si512(reinterpret_cast<void*>(w_hi + 16), _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 16)));
-            _mm512_storeu_si512(reinterpret_cast<void*>(w_hi + 32), _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 32)));
-            _mm512_storeu_si512(reinterpret_cast<void*>(w_hi + 48), _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 48)));
-            _mm512_store_si512(reinterpret_cast<void*>(rbuf + 0),   _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 64)));
-            _mm512_store_si512(reinterpret_cast<void*>(rbuf + 16),  _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 80)));
-            _mm512_store_si512(reinterpret_cast<void*>(rbuf + 32),  _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 96)));
-            _mm512_store_si512(reinterpret_cast<void*>(rbuf + 48),  _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 112)));
-            r_tail -= 64;
-        }
-    };
-
     auto part4_vecs = [&](__m512i v0, __m512i v1, __m512i v2, __m512i v3) noexcept {
         if constexpr (TrackMinMax) {
             v_min_all = _mm512_min_epi32(v_min_all, _mm512_min_epi32(_mm512_min_epi32(v0, v1), _mm512_min_epi32(v2, v3)));
@@ -1142,11 +1177,11 @@ inline ZmmPartResult<int32_t> partition_i32_zmm_core(int32_t* data, size_t n, in
         const int k01 = k0 + k1, k012 = k01 + k2, k_tot = k012 + k3;
 
         int32_t* const wl = w_lo;
+        int32_t* const wh = w_hi;
         w_lo = wl + k_tot;
+        w_hi = wh - (64 - k_tot);
 
         if constexpr (UseIntelCompressStore) {
-            int32_t* const wh = w_hi;
-            w_hi = wh - (64 - k_tot);
             _mm512_mask_compressstoreu_epi32(wl,        m0, v0);
             _mm512_mask_compressstoreu_epi32(wl + k0,   m1, v1);
             _mm512_mask_compressstoreu_epi32(wl + k01,  m2, v2);
@@ -1156,27 +1191,29 @@ inline ZmmPartResult<int32_t> partition_i32_zmm_core(int32_t* data, size_t n, in
             _mm512_mask_compressstoreu_epi32(wh - (48 - k012),  nm2, v2);
             _mm512_mask_compressstoreu_epi32(wh - (64 - k_tot), nm3, v3);
         } else {
+            // Singularity-VQ v5.6: Zero-STLF, Zero-rbuf, Zero-Masked-Store AMD Zen 4/5 Kernel!
+            // vpcompressd packs right elements into [0..r-1]; vpexpandd shifts to top lanes [16-r..15];
+            // unmasked 64B store at wh - 16 lands valid elements at [wh-r..wh) & zeros in empty gap!
+            const int r0 = 16 - k0, r1 = 16 - k1, r2 = 16 - k2, r3 = 16 - k3;
+            const int r01 = r0 + r1, r012 = r01 + r2;
             const __m512i lo0 = _mm512_maskz_compress_epi32(m0, v0);
-            const __m512i hi0 = _mm512_maskz_compress_epi32(nm0, v0);
+            const __m512i hi0 = _mm512_maskz_expand_epi32(static_cast<__mmask16>(0xFFFF0000u >> r0), _mm512_maskz_compress_epi32(nm0, v0));
             const __m512i lo1 = _mm512_maskz_compress_epi32(m1, v1);
-            const __m512i hi1 = _mm512_maskz_compress_epi32(nm1, v1);
+            const __m512i hi1 = _mm512_maskz_expand_epi32(static_cast<__mmask16>(0xFFFF0000u >> r1), _mm512_maskz_compress_epi32(nm1, v1));
             const __m512i lo2 = _mm512_maskz_compress_epi32(m2, v2);
-            const __m512i hi2 = _mm512_maskz_compress_epi32(nm2, v2);
+            const __m512i hi2 = _mm512_maskz_expand_epi32(static_cast<__mmask16>(0xFFFF0000u >> r2), _mm512_maskz_compress_epi32(nm2, v2));
             const __m512i lo3 = _mm512_maskz_compress_epi32(m3, v3);
-            const __m512i hi3 = _mm512_maskz_compress_epi32(nm3, v3);
+            const __m512i hi3 = _mm512_maskz_expand_epi32(static_cast<__mmask16>(0xFFFF0000u >> r3), _mm512_maskz_compress_epi32(nm3, v3));
 
             _mm512_storeu_si512(reinterpret_cast<void*>(wl),        lo0);
             _mm512_storeu_si512(reinterpret_cast<void*>(wl + k0),   lo1);
             _mm512_storeu_si512(reinterpret_cast<void*>(wl + k01),  lo2);
             _mm512_storeu_si512(reinterpret_cast<void*>(wl + k012), lo3);
 
-            int32_t* const rp = rbuf + r_tail;
-            _mm512_storeu_si512(reinterpret_cast<void*>(rp),              hi0);
-            _mm512_storeu_si512(reinterpret_cast<void*>(rp + (16 - k0)),  hi1);
-            _mm512_storeu_si512(reinterpret_cast<void*>(rp + (32 - k01)), hi2);
-            _mm512_storeu_si512(reinterpret_cast<void*>(rp + (48 - k012)),hi3);
-            r_tail += static_cast<size_t>(64 - k_tot);
-            flush_rbuf();
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - 16),        hi0);
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - r0 - 16),   hi1);
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - r01 - 16),  hi2);
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - r012 - 16), hi3);
         }
     };
 
@@ -1193,22 +1230,16 @@ inline ZmmPartResult<int32_t> partition_i32_zmm_core(int32_t* data, size_t n, in
         if constexpr (UseIntelCompressStore) {
             _mm512_mask_compressstoreu_epi32(w_lo, m, v);
             _mm512_mask_compressstoreu_epi32(w_hi - rk, nm, v);
-            w_lo += k;
-            w_hi -= rk;
         } else {
-            _mm512_mask_storeu_epi32(w_lo, static_cast<__mmask16>((1u << k) - 1u), _mm512_maskz_compress_epi32(m, v));
-            _mm512_storeu_si512(reinterpret_cast<void*>(rbuf + r_tail), _mm512_maskz_compress_epi32(nm, v));
-            w_lo += k;
-            r_tail += static_cast<size_t>(rk);
-            flush_rbuf();
+            _mm512_mask_storeu_epi32(w_lo,      static_cast<__mmask16>((1u << k) - 1u),  _mm512_maskz_compress_epi32(m, v));
+            _mm512_mask_storeu_epi32(w_hi - rk, static_cast<__mmask16>((1u << rk) - 1u), _mm512_maskz_compress_epi32(nm, v));
         }
+        w_lo += k;
+        w_hi -= rk;
     };
 
     while (r_lo + 64 <= r_hi) {
-        const ptrdiff_t free_r = UseIntelCompressStore
-            ? static_cast<ptrdiff_t>(w_hi - r_hi)
-            : (static_cast<ptrdiff_t>(w_hi - r_hi) - static_cast<ptrdiff_t>(r_tail));
-        const bool take_left = static_cast<ptrdiff_t>(r_lo - w_lo) <= free_r;
+        const bool take_left = static_cast<ptrdiff_t>(r_lo - w_lo) <= static_cast<ptrdiff_t>(w_hi - r_hi);
         const int32_t* src = take_left ? r_lo : (r_hi - 64);
         r_lo += take_left ? 64 : 0;
         r_hi -= take_left ? 0 : 64;
@@ -1237,9 +1268,6 @@ inline ZmmPartResult<int32_t> partition_i32_zmm_core(int32_t* data, size_t n, in
     if (tm1) part16_masked(t1, tm1);
     if (tm2) part16_masked(t2, tm2);
     if (tm3) part16_masked(t3, tm3);
-    if constexpr (!UseIntelCompressStore) {
-        if (r_tail > 0) std::memcpy(w_hi - r_tail, rbuf, r_tail * sizeof(int32_t));
-    }
 
     int32_t mn = TrackMinMax ? _mm512_reduce_min_epi32(v_min_all) : 0;
     int32_t mx = TrackMinMax ? _mm512_reduce_max_epi32(v_max_all) : 1;
@@ -1362,10 +1390,14 @@ inline ZmmPart3Result<int32_t> partition3_eqdrop_i32_zmm_core(int32_t* data, siz
             _mm512_storeu_si512(reinterpret_cast<void*>(wl + kl0),   _mm512_maskz_compress_epi32(l1, v1));
             _mm512_storeu_si512(reinterpret_cast<void*>(wl + kl01),  _mm512_maskz_compress_epi32(l2, v2));
             _mm512_storeu_si512(reinterpret_cast<void*>(wl + kl012), _mm512_maskz_compress_epi32(l3, v3));
-            _mm512_mask_storeu_epi32(wh - kg0,    static_cast<__mmask16>((1u << kg0) - 1u), _mm512_maskz_compress_epi32(g0, v0));
-            _mm512_mask_storeu_epi32(wh - kg01,   static_cast<__mmask16>((1u << kg1) - 1u), _mm512_maskz_compress_epi32(g1, v1));
-            _mm512_mask_storeu_epi32(wh - kg012,  static_cast<__mmask16>((1u << kg2) - 1u), _mm512_maskz_compress_epi32(g2, v2));
-            _mm512_mask_storeu_epi32(wh - kg_tot, static_cast<__mmask16>((1u << kg3) - 1u), _mm512_maskz_compress_epi32(g3, v3));
+            const __m512i hg0 = _mm512_maskz_expand_epi32(static_cast<__mmask16>(0xFFFF0000u >> kg0), _mm512_maskz_compress_epi32(g0, v0));
+            const __m512i hg1 = _mm512_maskz_expand_epi32(static_cast<__mmask16>(0xFFFF0000u >> kg1), _mm512_maskz_compress_epi32(g1, v1));
+            const __m512i hg2 = _mm512_maskz_expand_epi32(static_cast<__mmask16>(0xFFFF0000u >> kg2), _mm512_maskz_compress_epi32(g2, v2));
+            const __m512i hg3 = _mm512_maskz_expand_epi32(static_cast<__mmask16>(0xFFFF0000u >> kg3), _mm512_maskz_compress_epi32(g3, v3));
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - 16),         hg0);
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - kg0 - 16),   hg1);
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - kg01 - 16),  hg2);
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - kg012 - 16), hg3);
         }
     };
 
@@ -1525,10 +1557,14 @@ inline ZmmPart3Result<int64_t> partition3_eqdrop_i64_zmm_core(int64_t* data, siz
             _mm512_storeu_si512(reinterpret_cast<void*>(wl + kl0),   _mm512_maskz_compress_epi64(l1, v1));
             _mm512_storeu_si512(reinterpret_cast<void*>(wl + kl01),  _mm512_maskz_compress_epi64(l2, v2));
             _mm512_storeu_si512(reinterpret_cast<void*>(wl + kl012), _mm512_maskz_compress_epi64(l3, v3));
-            _mm512_mask_storeu_epi64(wh - kg0,    static_cast<__mmask8>((1u << kg0) - 1u), _mm512_maskz_compress_epi64(g0, v0));
-            _mm512_mask_storeu_epi64(wh - kg01,   static_cast<__mmask8>((1u << kg1) - 1u), _mm512_maskz_compress_epi64(g1, v1));
-            _mm512_mask_storeu_epi64(wh - kg012,  static_cast<__mmask8>((1u << kg2) - 1u), _mm512_maskz_compress_epi64(g2, v2));
-            _mm512_mask_storeu_epi64(wh - kg_tot, static_cast<__mmask8>((1u << kg3) - 1u), _mm512_maskz_compress_epi64(g3, v3));
+            const __m512i hg0 = _mm512_maskz_expand_epi64(static_cast<__mmask8>((0xFF00u >> kg0) & 0xFFu), _mm512_maskz_compress_epi64(g0, v0));
+            const __m512i hg1 = _mm512_maskz_expand_epi64(static_cast<__mmask8>((0xFF00u >> kg1) & 0xFFu), _mm512_maskz_compress_epi64(g1, v1));
+            const __m512i hg2 = _mm512_maskz_expand_epi64(static_cast<__mmask8>((0xFF00u >> kg2) & 0xFFu), _mm512_maskz_compress_epi64(g2, v2));
+            const __m512i hg3 = _mm512_maskz_expand_epi64(static_cast<__mmask8>((0xFF00u >> kg3) & 0xFFu), _mm512_maskz_compress_epi64(g3, v3));
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - 8),         hg0);
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - kg0 - 8),   hg1);
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - kg01 - 8),  hg2);
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - kg012 - 8), hg3);
         }
     };
 
@@ -1637,24 +1673,6 @@ inline ZmmPartResult<int64_t> partition_i64_zmm_core(int64_t* data, size_t n, in
     int64_t* w_lo = data;
     int64_t* w_hi = data + n;
 
-    alignas(64) int64_t rbuf[72];
-    size_t r_tail = 0;
-
-    auto flush_rbuf = [&]() noexcept {
-        if (r_tail >= 32) {
-            w_hi -= 32;
-            _mm512_storeu_si512(reinterpret_cast<void*>(w_hi + 0),  _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 0)));
-            _mm512_storeu_si512(reinterpret_cast<void*>(w_hi + 8),  _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 8)));
-            _mm512_storeu_si512(reinterpret_cast<void*>(w_hi + 16), _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 16)));
-            _mm512_storeu_si512(reinterpret_cast<void*>(w_hi + 24), _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 24)));
-            _mm512_store_si512(reinterpret_cast<void*>(rbuf + 0),   _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 32)));
-            _mm512_store_si512(reinterpret_cast<void*>(rbuf + 8),   _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 40)));
-            _mm512_store_si512(reinterpret_cast<void*>(rbuf + 16),  _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 48)));
-            _mm512_store_si512(reinterpret_cast<void*>(rbuf + 24),  _mm512_load_si512(reinterpret_cast<const void*>(rbuf + 56)));
-            r_tail -= 32;
-        }
-    };
-
     auto part4_vecs = [&](__m512i v0, __m512i v1, __m512i v2, __m512i v3) noexcept {
         if constexpr (TrackMinMax) {
             v_min_all = _mm512_min_epi64(v_min_all, _mm512_min_epi64(_mm512_min_epi64(v0, v1), _mm512_min_epi64(v2, v3)));
@@ -1676,11 +1694,11 @@ inline ZmmPartResult<int64_t> partition_i64_zmm_core(int64_t* data, size_t n, in
         const int k01 = k0 + k1, k012 = k01 + k2, k_tot = k012 + k3;
 
         int64_t* const wl = w_lo;
+        int64_t* const wh = w_hi;
         w_lo = wl + k_tot;
+        w_hi = wh - (32 - k_tot);
 
         if constexpr (UseIntelCompressStore) {
-            int64_t* const wh = w_hi;
-            w_hi = wh - (32 - k_tot);
             _mm512_mask_compressstoreu_epi64(wl,        m0, v0);
             _mm512_mask_compressstoreu_epi64(wl + k0,   m1, v1);
             _mm512_mask_compressstoreu_epi64(wl + k01,  m2, v2);
@@ -1690,27 +1708,26 @@ inline ZmmPartResult<int64_t> partition_i64_zmm_core(int64_t* data, size_t n, in
             _mm512_mask_compressstoreu_epi64(wh - (24 - k012), nm2, v2);
             _mm512_mask_compressstoreu_epi64(wh - (32 - k_tot),nm3, v3);
         } else {
+            const int r0 = 8 - k0, r1 = 8 - k1, r2 = 8 - k2, r3 = 8 - k3;
+            const int r01 = r0 + r1, r012 = r01 + r2;
             const __m512i lo0 = _mm512_maskz_compress_epi64(m0, v0);
-            const __m512i hi0 = _mm512_maskz_compress_epi64(nm0, v0);
+            const __m512i hi0 = _mm512_maskz_expand_epi64(static_cast<__mmask8>((0xFF00u >> r0) & 0xFFu), _mm512_maskz_compress_epi64(nm0, v0));
             const __m512i lo1 = _mm512_maskz_compress_epi64(m1, v1);
-            const __m512i hi1 = _mm512_maskz_compress_epi64(nm1, v1);
+            const __m512i hi1 = _mm512_maskz_expand_epi64(static_cast<__mmask8>((0xFF00u >> r1) & 0xFFu), _mm512_maskz_compress_epi64(nm1, v1));
             const __m512i lo2 = _mm512_maskz_compress_epi64(m2, v2);
-            const __m512i hi2 = _mm512_maskz_compress_epi64(nm2, v2);
+            const __m512i hi2 = _mm512_maskz_expand_epi64(static_cast<__mmask8>((0xFF00u >> r2) & 0xFFu), _mm512_maskz_compress_epi64(nm2, v2));
             const __m512i lo3 = _mm512_maskz_compress_epi64(m3, v3);
-            const __m512i hi3 = _mm512_maskz_compress_epi64(nm3, v3);
+            const __m512i hi3 = _mm512_maskz_expand_epi64(static_cast<__mmask8>((0xFF00u >> r3) & 0xFFu), _mm512_maskz_compress_epi64(nm3, v3));
 
             _mm512_storeu_si512(reinterpret_cast<void*>(wl),        lo0);
             _mm512_storeu_si512(reinterpret_cast<void*>(wl + k0),   lo1);
             _mm512_storeu_si512(reinterpret_cast<void*>(wl + k01),  lo2);
             _mm512_storeu_si512(reinterpret_cast<void*>(wl + k012), lo3);
 
-            int64_t* const rp = rbuf + r_tail;
-            _mm512_storeu_si512(reinterpret_cast<void*>(rp),              hi0);
-            _mm512_storeu_si512(reinterpret_cast<void*>(rp + (8 - k0)),   hi1);
-            _mm512_storeu_si512(reinterpret_cast<void*>(rp + (16 - k01)), hi2);
-            _mm512_storeu_si512(reinterpret_cast<void*>(rp + (24 - k012)),hi3);
-            r_tail += static_cast<size_t>(32 - k_tot);
-            flush_rbuf();
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - 8),        hi0);
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - r0 - 8),   hi1);
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - r01 - 8),  hi2);
+            _mm512_storeu_si512(reinterpret_cast<void*>(wh - r012 - 8), hi3);
         }
     };
 
@@ -1727,22 +1744,16 @@ inline ZmmPartResult<int64_t> partition_i64_zmm_core(int64_t* data, size_t n, in
         if constexpr (UseIntelCompressStore) {
             _mm512_mask_compressstoreu_epi64(w_lo, m, v);
             _mm512_mask_compressstoreu_epi64(w_hi - rk, nm, v);
-            w_lo += k;
-            w_hi -= rk;
         } else {
-            _mm512_mask_storeu_epi64(w_lo, static_cast<__mmask8>((1u << k) - 1u), _mm512_maskz_compress_epi64(m, v));
-            _mm512_storeu_si512(reinterpret_cast<void*>(rbuf + r_tail), _mm512_maskz_compress_epi64(nm, v));
-            w_lo += k;
-            r_tail += static_cast<size_t>(rk);
-            flush_rbuf();
+            _mm512_mask_storeu_epi64(w_lo,      static_cast<__mmask8>((1u << k) - 1u),  _mm512_maskz_compress_epi64(m, v));
+            _mm512_mask_storeu_epi64(w_hi - rk, static_cast<__mmask8>((1u << rk) - 1u), _mm512_maskz_compress_epi64(nm, v));
         }
+        w_lo += k;
+        w_hi -= rk;
     };
 
     while (r_lo + 32 <= r_hi) {
-        const ptrdiff_t free_r = UseIntelCompressStore
-            ? static_cast<ptrdiff_t>(w_hi - r_hi)
-            : (static_cast<ptrdiff_t>(w_hi - r_hi) - static_cast<ptrdiff_t>(r_tail));
-        const bool take_left = static_cast<ptrdiff_t>(r_lo - w_lo) <= free_r;
+        const bool take_left = static_cast<ptrdiff_t>(r_lo - w_lo) <= static_cast<ptrdiff_t>(w_hi - r_hi);
         const int64_t* src = take_left ? r_lo : (r_hi - 32);
         r_lo += take_left ? 32 : 0;
         r_hi -= take_left ? 0 : 32;
@@ -1771,9 +1782,6 @@ inline ZmmPartResult<int64_t> partition_i64_zmm_core(int64_t* data, size_t n, in
     if (tm1) part8_masked(t1, tm1);
     if (tm2) part8_masked(t2, tm2);
     if (tm3) part8_masked(t3, tm3);
-    if constexpr (!UseIntelCompressStore) {
-        if (r_tail > 0) std::memcpy(w_hi - r_tail, rbuf, r_tail * sizeof(int64_t));
-    }
 
     int64_t mn = TrackMinMax ? _mm512_reduce_min_epi64(v_min_all) : 0;
     int64_t mx = TrackMinMax ? _mm512_reduce_max_epi64(v_max_all) : 1;
@@ -2469,23 +2477,6 @@ inline ZmmPartResult<float> partition_f32_zmm_core(float* data, size_t n, float 
     __m512 v_min_all = _mm512_set1_ps(inf), v_max_all = _mm512_set1_ps(-inf);
     float* r_lo = data + 64; float* r_hi = data + n - 64;
     float* w_lo = data;      float* w_hi = data + n;
-    alignas(64) float rbuf[144];
-    size_t r_tail = 0;
-
-    auto flush_rbuf = [&]() noexcept {
-        if (r_tail >= 64) {
-            w_hi -= 64;
-            _mm512_storeu_ps(w_hi + 0,  _mm512_load_ps(rbuf + 0));
-            _mm512_storeu_ps(w_hi + 16, _mm512_load_ps(rbuf + 16));
-            _mm512_storeu_ps(w_hi + 32, _mm512_load_ps(rbuf + 32));
-            _mm512_storeu_ps(w_hi + 48, _mm512_load_ps(rbuf + 48));
-            _mm512_store_ps(rbuf + 0,   _mm512_load_ps(rbuf + 64));
-            _mm512_store_ps(rbuf + 16,  _mm512_load_ps(rbuf + 80));
-            _mm512_store_ps(rbuf + 32,  _mm512_load_ps(rbuf + 96));
-            _mm512_store_ps(rbuf + 48,  _mm512_load_ps(rbuf + 112));
-            r_tail -= 64;
-        }
-    };
 
     auto part4_vecs = [&](__m512 v0, __m512 v1, __m512 v2, __m512 v3) noexcept {
         if constexpr (TrackMinMax) {
@@ -2502,10 +2493,10 @@ inline ZmmPartResult<float> partition_f32_zmm_core(float* data, size_t n, float 
         const int k2 = static_cast<int>(popcnt32(m2)), k3 = static_cast<int>(popcnt32(m3));
         const int k01 = k0 + k1, k012 = k01 + k2, k_tot = k012 + k3;
         float* const wl = w_lo;
+        float* const wh = w_hi;
         w_lo = wl + k_tot;
+        w_hi = wh - (64 - k_tot);
         if constexpr (UseIntelCompressStore) {
-            float* const wh = w_hi;
-            w_hi = wh - (64 - k_tot);
             _mm512_mask_compressstoreu_ps(wl,        m0, v0);
             _mm512_mask_compressstoreu_ps(wl + k0,   m1, v1);
             _mm512_mask_compressstoreu_ps(wl + k01,  m2, v2);
@@ -2515,17 +2506,20 @@ inline ZmmPartResult<float> partition_f32_zmm_core(float* data, size_t n, float 
             _mm512_mask_compressstoreu_ps(wh - (48 - k012),  nm2, v2);
             _mm512_mask_compressstoreu_ps(wh - (64 - k_tot), nm3, v3);
         } else {
-            const __m512 lo0 = _mm512_maskz_compress_ps(m0, v0), hi0 = _mm512_maskz_compress_ps(nm0, v0);
-            const __m512 lo1 = _mm512_maskz_compress_ps(m1, v1), hi1 = _mm512_maskz_compress_ps(nm1, v1);
-            const __m512 lo2 = _mm512_maskz_compress_ps(m2, v2), hi2 = _mm512_maskz_compress_ps(nm2, v2);
-            const __m512 lo3 = _mm512_maskz_compress_ps(m3, v3), hi3 = _mm512_maskz_compress_ps(nm3, v3);
+            const int r0 = 16 - k0, r1 = 16 - k1, r2 = 16 - k2, r3 = 16 - k3;
+            const int r01 = r0 + r1, r012 = r01 + r2;
+            const __m512 lo0 = _mm512_maskz_compress_ps(m0, v0);
+            const __m512 hi0 = _mm512_maskz_expand_ps(static_cast<__mmask16>(0xFFFF0000u >> r0), _mm512_maskz_compress_ps(nm0, v0));
+            const __m512 lo1 = _mm512_maskz_compress_ps(m1, v1);
+            const __m512 hi1 = _mm512_maskz_expand_ps(static_cast<__mmask16>(0xFFFF0000u >> r1), _mm512_maskz_compress_ps(nm1, v1));
+            const __m512 lo2 = _mm512_maskz_compress_ps(m2, v2);
+            const __m512 hi2 = _mm512_maskz_expand_ps(static_cast<__mmask16>(0xFFFF0000u >> r2), _mm512_maskz_compress_ps(nm2, v2));
+            const __m512 lo3 = _mm512_maskz_compress_ps(m3, v3);
+            const __m512 hi3 = _mm512_maskz_expand_ps(static_cast<__mmask16>(0xFFFF0000u >> r3), _mm512_maskz_compress_ps(nm3, v3));
             _mm512_storeu_ps(wl, lo0); _mm512_storeu_ps(wl + k0, lo1);
             _mm512_storeu_ps(wl + k01, lo2); _mm512_storeu_ps(wl + k012, lo3);
-            float* const rp = rbuf + r_tail;
-            _mm512_storeu_ps(rp, hi0); _mm512_storeu_ps(rp + (16 - k0), hi1);
-            _mm512_storeu_ps(rp + (32 - k01), hi2); _mm512_storeu_ps(rp + (48 - k012), hi3);
-            r_tail += static_cast<size_t>(64 - k_tot);
-            flush_rbuf();
+            _mm512_storeu_ps(wh - 16, hi0); _mm512_storeu_ps(wh - r0 - 16, hi1);
+            _mm512_storeu_ps(wh - r01 - 16, hi2); _mm512_storeu_ps(wh - r012 - 16, hi3);
         }
     };
     auto part16_masked = [&](__m512 v, __mmask16 valid) noexcept {
@@ -2539,19 +2533,14 @@ inline ZmmPartResult<float> partition_f32_zmm_core(float* data, size_t n, float 
         if constexpr (UseIntelCompressStore) {
             _mm512_mask_compressstoreu_ps(w_lo, m, v);
             _mm512_mask_compressstoreu_ps(w_hi - rk, nm, v);
-            w_lo += k; w_hi -= rk;
         } else {
-            _mm512_mask_storeu_ps(w_lo, static_cast<__mmask16>((1u << k) - 1u), _mm512_maskz_compress_ps(m, v));
-            _mm512_storeu_ps(rbuf + r_tail, _mm512_maskz_compress_ps(nm, v));
-            w_lo += k; r_tail += static_cast<size_t>(rk);
-            flush_rbuf();
+            _mm512_mask_storeu_ps(w_lo,      static_cast<__mmask16>((1u << k) - 1u),  _mm512_maskz_compress_ps(m, v));
+            _mm512_mask_storeu_ps(w_hi - rk, static_cast<__mmask16>((1u << rk) - 1u), _mm512_maskz_compress_ps(nm, v));
         }
+        w_lo += k; w_hi -= rk;
     };
     while (r_lo + 64 <= r_hi) {
-        const ptrdiff_t free_r = UseIntelCompressStore
-            ? static_cast<ptrdiff_t>(w_hi - r_hi)
-            : (static_cast<ptrdiff_t>(w_hi - r_hi) - static_cast<ptrdiff_t>(r_tail));
-        const bool take_left = static_cast<ptrdiff_t>(r_lo - w_lo) <= free_r;
+        const bool take_left = static_cast<ptrdiff_t>(r_lo - w_lo) <= static_cast<ptrdiff_t>(w_hi - r_hi);
         const float* src = take_left ? r_lo : (r_hi - 64);
         r_lo += take_left ? 64 : 0; r_hi -= take_left ? 0 : 64;
         part4_vecs(_mm512_loadu_ps(src + 0), _mm512_loadu_ps(src + 16),
@@ -2571,9 +2560,6 @@ inline ZmmPartResult<float> partition_f32_zmm_core(float* data, size_t n, float 
     if (tm1) part16_masked(t1, tm1);
     if (tm2) part16_masked(t2, tm2);
     if (tm3) part16_masked(t3, tm3);
-    if constexpr (!UseIntelCompressStore) {
-        if (r_tail > 0) std::memcpy(w_hi - r_tail, rbuf, r_tail * sizeof(float));
-    }
     float mn = TrackMinMax ? _mm512_reduce_min_ps(v_min_all) : 0.0f;
     float mx = TrackMinMax ? _mm512_reduce_max_ps(v_max_all) : 1.0f;
     return {static_cast<size_t>(w_lo - data), mn, mx, mn, mx};
@@ -2596,23 +2582,6 @@ inline bool partition_f32_zmm_root_checked(float* data, size_t n, float pivot, s
 
     float* r_lo = data + 64; float* r_hi = data + n - 64;
     float* w_lo = data;      float* w_hi = data + n;
-    alignas(64) float rbuf[144];
-    size_t r_tail = 0;
-
-    auto flush_rbuf = [&]() noexcept {
-        if (r_tail >= 64) {
-            w_hi -= 64;
-            _mm512_storeu_ps(w_hi + 0,  _mm512_load_ps(rbuf + 0));
-            _mm512_storeu_ps(w_hi + 16, _mm512_load_ps(rbuf + 16));
-            _mm512_storeu_ps(w_hi + 32, _mm512_load_ps(rbuf + 32));
-            _mm512_storeu_ps(w_hi + 48, _mm512_load_ps(rbuf + 48));
-            _mm512_store_ps(rbuf + 0,   _mm512_load_ps(rbuf + 64));
-            _mm512_store_ps(rbuf + 16,  _mm512_load_ps(rbuf + 80));
-            _mm512_store_ps(rbuf + 32,  _mm512_load_ps(rbuf + 96));
-            _mm512_store_ps(rbuf + 48,  _mm512_load_ps(rbuf + 112));
-            r_tail -= 64;
-        }
-    };
 
     auto check_v = [&](__m512 v) noexcept {
         any_bad = static_cast<__mmask16>(any_bad | _mm512_cmp_ps_mask(v, v, _CMP_UNORD_Q)
@@ -2631,10 +2600,10 @@ inline bool partition_f32_zmm_root_checked(float* data, size_t n, float pivot, s
         const int k2 = static_cast<int>(popcnt32(m2)), k3 = static_cast<int>(popcnt32(m3));
         const int k01 = k0 + k1, k012 = k01 + k2, k_tot = k012 + k3;
         float* const wl = w_lo;
+        float* const wh = w_hi;
         w_lo = wl + k_tot;
+        w_hi = wh - (64 - k_tot);
         if constexpr (UseIntelCompressStore) {
-            float* const wh = w_hi;
-            w_hi = wh - (64 - k_tot);
             _mm512_mask_compressstoreu_ps(wl,        m0, v0);
             _mm512_mask_compressstoreu_ps(wl + k0,   m1, v1);
             _mm512_mask_compressstoreu_ps(wl + k01,  m2, v2);
@@ -2644,17 +2613,20 @@ inline bool partition_f32_zmm_root_checked(float* data, size_t n, float pivot, s
             _mm512_mask_compressstoreu_ps(wh - (48 - k012),  nm2, v2);
             _mm512_mask_compressstoreu_ps(wh - (64 - k_tot), nm3, v3);
         } else {
-            const __m512 lo0 = _mm512_maskz_compress_ps(m0, v0), hi0 = _mm512_maskz_compress_ps(nm0, v0);
-            const __m512 lo1 = _mm512_maskz_compress_ps(m1, v1), hi1 = _mm512_maskz_compress_ps(nm1, v1);
-            const __m512 lo2 = _mm512_maskz_compress_ps(m2, v2), hi2 = _mm512_maskz_compress_ps(nm2, v2);
-            const __m512 lo3 = _mm512_maskz_compress_ps(m3, v3), hi3 = _mm512_maskz_compress_ps(nm3, v3);
+            const int r0 = 16 - k0, r1 = 16 - k1, r2 = 16 - k2, r3 = 16 - k3;
+            const int r01 = r0 + r1, r012 = r01 + r2;
+            const __m512 lo0 = _mm512_maskz_compress_ps(m0, v0);
+            const __m512 hi0 = _mm512_maskz_expand_ps(static_cast<__mmask16>(0xFFFF0000u >> r0), _mm512_maskz_compress_ps(nm0, v0));
+            const __m512 lo1 = _mm512_maskz_compress_ps(m1, v1);
+            const __m512 hi1 = _mm512_maskz_expand_ps(static_cast<__mmask16>(0xFFFF0000u >> r1), _mm512_maskz_compress_ps(nm1, v1));
+            const __m512 lo2 = _mm512_maskz_compress_ps(m2, v2);
+            const __m512 hi2 = _mm512_maskz_expand_ps(static_cast<__mmask16>(0xFFFF0000u >> r2), _mm512_maskz_compress_ps(nm2, v2));
+            const __m512 lo3 = _mm512_maskz_compress_ps(m3, v3);
+            const __m512 hi3 = _mm512_maskz_expand_ps(static_cast<__mmask16>(0xFFFF0000u >> r3), _mm512_maskz_compress_ps(nm3, v3));
             _mm512_storeu_ps(wl, lo0); _mm512_storeu_ps(wl + k0, lo1);
             _mm512_storeu_ps(wl + k01, lo2); _mm512_storeu_ps(wl + k012, lo3);
-            float* const rp = rbuf + r_tail;
-            _mm512_storeu_ps(rp, hi0); _mm512_storeu_ps(rp + (16 - k0), hi1);
-            _mm512_storeu_ps(rp + (32 - k01), hi2); _mm512_storeu_ps(rp + (48 - k012), hi3);
-            r_tail += static_cast<size_t>(64 - k_tot);
-            flush_rbuf();
+            _mm512_storeu_ps(wh - 16, hi0); _mm512_storeu_ps(wh - r0 - 16, hi1);
+            _mm512_storeu_ps(wh - r01 - 16, hi2); _mm512_storeu_ps(wh - r012 - 16, hi3);
         }
     };
 
@@ -2667,20 +2639,15 @@ inline bool partition_f32_zmm_root_checked(float* data, size_t n, float pivot, s
         if constexpr (UseIntelCompressStore) {
             _mm512_mask_compressstoreu_ps(w_lo, m, v);
             _mm512_mask_compressstoreu_ps(w_hi - rk, nm, v);
-            w_lo += k; w_hi -= rk;
         } else {
-            _mm512_mask_storeu_ps(w_lo, static_cast<__mmask16>((1u << k) - 1u), _mm512_maskz_compress_ps(m, v));
-            _mm512_storeu_ps(rbuf + r_tail, _mm512_maskz_compress_ps(nm, v));
-            w_lo += k; r_tail += static_cast<size_t>(rk);
-            flush_rbuf();
+            _mm512_mask_storeu_ps(w_lo,      static_cast<__mmask16>((1u << k) - 1u),  _mm512_maskz_compress_ps(m, v));
+            _mm512_mask_storeu_ps(w_hi - rk, static_cast<__mmask16>((1u << rk) - 1u), _mm512_maskz_compress_ps(nm, v));
         }
+        w_lo += k; w_hi -= rk;
     };
 
     while (r_lo + 64 <= r_hi) {
-        const ptrdiff_t free_r = UseIntelCompressStore
-            ? static_cast<ptrdiff_t>(w_hi - r_hi)
-            : (static_cast<ptrdiff_t>(w_hi - r_hi) - static_cast<ptrdiff_t>(r_tail));
-        const bool take_left = static_cast<ptrdiff_t>(r_lo - w_lo) <= free_r;
+        const bool take_left = static_cast<ptrdiff_t>(r_lo - w_lo) <= static_cast<ptrdiff_t>(w_hi - r_hi);
         const float* src = take_left ? r_lo : (r_hi - 64);
         r_lo += take_left ? 64 : 0; r_hi -= take_left ? 0 : 64;
         part4_vecs(_mm512_loadu_ps(src + 0), _mm512_loadu_ps(src + 16),
@@ -2700,9 +2667,6 @@ inline bool partition_f32_zmm_root_checked(float* data, size_t n, float pivot, s
     if (tm1) part16_masked(t1, tm1);
     if (tm2) part16_masked(t2, tm2);
     if (tm3) part16_masked(t3, tm3);
-    if constexpr (!UseIntelCompressStore) {
-        if (r_tail > 0) std::memcpy(w_hi - r_tail, rbuf, r_tail * sizeof(float));
-    }
     split_out = static_cast<size_t>(w_lo - data);
     return (any_bad == 0);
 }
