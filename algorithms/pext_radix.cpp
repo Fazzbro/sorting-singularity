@@ -598,16 +598,6 @@ inline int build_pext_masks_msd_64(uint64_t diff, unsigned radix_bits, uint64_t 
         widths_out[1] = w_top;
         return 2;
     }
-    // PextRadix v5.2: For k in [20..22] (e.g. morton_3d_21bit), use w_top = 7 (128 buckets) with
-    // 128B (kBlk=16) blocks -> halves Phase B2 random swaps & active streams while staying <= 16 KB L1!
-    if (radix_bits == 8u && k >= 20u && k <= 22u) {
-        const unsigned rem_w = k - 7u; // 13..15 bits -> 1-pass u16 (k=20) or L1 micro-LSD (k=21..22)
-        masks_out[0]  = _pdep_u64((1ULL << rem_w) - 1ULL, diff);
-        widths_out[0] = rem_w;
-        masks_out[1]  = _pdep_u64(((1ULL << 7u) - 1ULL) << rem_w, diff);
-        widths_out[1] = 7u;
-        return 2;
-    }
     const int d = static_cast<int>((k + radix_bits - 1u) / radix_bits);
     unsigned rem_top = k;
     for (int p = d - 1; p >= 0; --p) {
@@ -716,45 +706,71 @@ inline void pext_single_pass_u16_64(T* data, size_t n, uint64_t diff, uint64_t f
 }
 
 // -----------------------------------------------------------------------------
-// NEW PextRadix v3 BREAKTHROUGH:
-// L1-Resident O(1)-Scratch 2-Pass Micro-LSD Leaf Completion (n <= 4096, rem_k in [11..16])
-// Replaces 16 KB memset + 8192-bin sparse scanning with a 1 KB combined uint16
-// histogram + 2 L1-resident scatter passes using fixed 32 KB O(1) thread_local scratch!
-// Extends single-global-MSD-pass coverage up to k = 24 active bits!
+// PextRadix v5.3 BREAKTHROUGH:
+// Compressed 16-Bit L1-Resident O(1)-Scratch 2-Pass Micro-LSD (n <= 8192, rem_k in [11..16])
+// Because all 64 - rem_k bits outside rem_mask are IDENTICAL within the bucket,
+// compresses 64-bit keys -> packed uint16_t (4x smaller: 7.8 KB vs 31.2 KB!) in
+// ONE single PEXT pass, runs 2-pass uint16_t LSD 100% inside 16 KB L1D with ZERO
+// extra PEXT calls, then streams sequential PDEP writeback directly into `data`!
+// Cuts PEXT count by 4x (1x vs 4x) and L1 footprint by 4x!
 // -----------------------------------------------------------------------------
 constexpr size_t kMicroLsdMaxN = 8192;
 
 template <typename T>
 inline void pext_micro_lsd_2pass_64(T* data, size_t n, uint64_t rem_mask, unsigned rem_k) noexcept {
-    // Split rem_k (in [11..16]) evenly into low w0 = rem_k / 2 and high w1 = rem_k - w0 (both <= 8 bits!)
     const unsigned w0 = rem_k >> 1;
     const unsigned w1 = rem_k - w0;
-    const uint64_t m0 = _pdep_u64((1ULL << w0) - 1ULL, rem_mask);
-    const uint64_t m1 = _pdep_u64(((1ULL << w1) - 1ULL) << w0, rem_mask);
+    const uint32_t mask0 = (1u << w0) - 1u;
     const uint32_t bins0 = 1u << w0;
     const uint32_t bins1 = 1u << w1;
+    const uint64_t fixed_bits = to_ord64(data[0]) & ~rem_mask;
+    const bool need_sign_xor = std::is_signed_v<T> && ((rem_mask & 0x8000000000000000ULL) != 0ULL);
 
-    // Combined 1 KB histogram (512 + 512 bytes) fits in 16 cache lines!
     alignas(64) uint16_t h0[256];
     alignas(64) uint16_t h1[256];
     std::memset(h0, 0, static_cast<size_t>(bins0) * sizeof(uint16_t));
     std::memset(h1, 0, static_cast<size_t>(bins1) * sizeof(uint16_t));
 
+    // Strictly O(1) 32 KB (2 x 16 KB) L1-resident compressed uint16_t buffers
+    alignas(64) thread_local uint16_t kbuf0[kMicroLsdMaxN];
+    alignas(64) thread_local uint16_t kbuf1[kMicroLsdMaxN];
+
+    // Pass 0: ONE single PEXT per element -> compress 64b to 16b + build BOTH histograms!
     size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        const uint64_t u0 = to_ord64(data[i + 0]);
-        const uint64_t u1 = to_ord64(data[i + 1]);
-        const uint64_t u2 = to_ord64(data[i + 2]);
-        const uint64_t u3 = to_ord64(data[i + 3]);
-        ++h0[_pext_u64(u0, m0)]; ++h1[_pext_u64(u0, m1)];
-        ++h0[_pext_u64(u1, m0)]; ++h1[_pext_u64(u1, m1)];
-        ++h0[_pext_u64(u2, m0)]; ++h1[_pext_u64(u2, m1)];
-        ++h0[_pext_u64(u3, m0)]; ++h1[_pext_u64(u3, m1)];
-    }
-    for (; i < n; ++i) {
-        const uint64_t u = to_ord64(data[i]);
-        ++h0[_pext_u64(u, m0)];
-        ++h1[_pext_u64(u, m1)];
+    if (!need_sign_xor) {
+        for (; i + 4 <= n; i += 4) {
+            const uint16_t k0 = static_cast<uint16_t>(_pext_u64(static_cast<uint64_t>(data[i + 0]), rem_mask));
+            const uint16_t k1 = static_cast<uint16_t>(_pext_u64(static_cast<uint64_t>(data[i + 1]), rem_mask));
+            const uint16_t k2 = static_cast<uint16_t>(_pext_u64(static_cast<uint64_t>(data[i + 2]), rem_mask));
+            const uint16_t k3 = static_cast<uint16_t>(_pext_u64(static_cast<uint64_t>(data[i + 3]), rem_mask));
+            kbuf0[i + 0] = k0; kbuf0[i + 1] = k1; kbuf0[i + 2] = k2; kbuf0[i + 3] = k3;
+            ++h0[k0 & mask0]; ++h1[k0 >> w0];
+            ++h0[k1 & mask0]; ++h1[k1 >> w0];
+            ++h0[k2 & mask0]; ++h1[k2 >> w0];
+            ++h0[k3 & mask0]; ++h1[k3 >> w0];
+        }
+        for (; i < n; ++i) {
+            const uint16_t k = static_cast<uint16_t>(_pext_u64(static_cast<uint64_t>(data[i]), rem_mask));
+            kbuf0[i] = k;
+            ++h0[k & mask0]; ++h1[k >> w0];
+        }
+    } else {
+        for (; i + 4 <= n; i += 4) {
+            const uint16_t k0 = static_cast<uint16_t>(_pext_u64(to_ord64(data[i + 0]), rem_mask));
+            const uint16_t k1 = static_cast<uint16_t>(_pext_u64(to_ord64(data[i + 1]), rem_mask));
+            const uint16_t k2 = static_cast<uint16_t>(_pext_u64(to_ord64(data[i + 2]), rem_mask));
+            const uint16_t k3 = static_cast<uint16_t>(_pext_u64(to_ord64(data[i + 3]), rem_mask));
+            kbuf0[i + 0] = k0; kbuf0[i + 1] = k1; kbuf0[i + 2] = k2; kbuf0[i + 3] = k3;
+            ++h0[k0 & mask0]; ++h1[k0 >> w0];
+            ++h0[k1 & mask0]; ++h1[k1 >> w0];
+            ++h0[k2 & mask0]; ++h1[k2 >> w0];
+            ++h0[k3 & mask0]; ++h1[k3 >> w0];
+        }
+        for (; i < n; ++i) {
+            const uint16_t k = static_cast<uint16_t>(_pext_u64(to_ord64(data[i]), rem_mask));
+            kbuf0[i] = k;
+            ++h0[k & mask0]; ++h1[k >> w0];
+        }
     }
 
     uint16_t sum0 = 0;
@@ -762,44 +778,55 @@ inline void pext_micro_lsd_2pass_64(T* data, size_t n, uint64_t rem_mask, unsign
     uint16_t sum1 = 0;
     for (uint32_t b = 0; b < bins1; ++b) { uint16_t t = h1[b]; h1[b] = sum1; sum1 = static_cast<uint16_t>(sum1 + t); }
 
-    // Fixed O(1) 32 KB thread-local L1 scratch (no heap allocation, ends right back in `data`!)
-    alignas(64) thread_local uint64_t micro_buf_raw[kMicroLsdMaxN];
-    T* tmp = reinterpret_cast<T*>(micro_buf_raw);
-
-    // Pass 1: data -> tmp (4x unrolled)
+    // Pass 1: 2-byte L1 scatter kbuf0 -> kbuf1 (ZERO PEXT!)
     i = 0;
     for (; i + 4 <= n; i += 4) {
-        const T v0 = data[i + 0], v1 = data[i + 1], v2 = data[i + 2], v3 = data[i + 3];
-        const size_t b0 = static_cast<size_t>(_pext_u64(to_ord64(v0), m0));
-        const size_t b1 = static_cast<size_t>(_pext_u64(to_ord64(v1), m0));
-        const size_t b2 = static_cast<size_t>(_pext_u64(to_ord64(v2), m0));
-        const size_t b3 = static_cast<size_t>(_pext_u64(to_ord64(v3), m0));
-        tmp[h0[b0]++] = v0;
-        tmp[h0[b1]++] = v1;
-        tmp[h0[b2]++] = v2;
-        tmp[h0[b3]++] = v3;
+        const uint16_t k0 = kbuf0[i + 0], k1 = kbuf0[i + 1], k2 = kbuf0[i + 2], k3 = kbuf0[i + 3];
+        kbuf1[h0[k0 & mask0]++] = k0;
+        kbuf1[h0[k1 & mask0]++] = k1;
+        kbuf1[h0[k2 & mask0]++] = k2;
+        kbuf1[h0[k3 & mask0]++] = k3;
     }
     for (; i < n; ++i) {
-        const T v = data[i];
-        tmp[h0[_pext_u64(to_ord64(v), m0)]++] = v;
+        const uint16_t k = kbuf0[i];
+        kbuf1[h0[k & mask0]++] = k;
     }
 
-    // Pass 2: tmp -> data (4x unrolled, lands directly back in `data` — ZERO final memcpy!)
+    // Pass 2 (FUSED!): 2-byte kbuf1 -> PDEP scatter directly into `data` (ZERO Pass 3!)
+    const uint64_t out_fixed = std::is_signed_v<T> ? (fixed_bits ^ 0x8000000000000000ULL) : fixed_bits;
     i = 0;
-    for (; i + 4 <= n; i += 4) {
-        const T v0 = tmp[i + 0], v1 = tmp[i + 1], v2 = tmp[i + 2], v3 = tmp[i + 3];
-        const size_t b0 = static_cast<size_t>(_pext_u64(to_ord64(v0), m1));
-        const size_t b1 = static_cast<size_t>(_pext_u64(to_ord64(v1), m1));
-        const size_t b2 = static_cast<size_t>(_pext_u64(to_ord64(v2), m1));
-        const size_t b3 = static_cast<size_t>(_pext_u64(to_ord64(v3), m1));
-        data[h1[b0]++] = v0;
-        data[h1[b1]++] = v1;
-        data[h1[b2]++] = v2;
-        data[h1[b3]++] = v3;
-    }
-    for (; i < n; ++i) {
-        const T v = tmp[i];
-        data[h1[_pext_u64(to_ord64(v), m1)]++] = v;
+    if (!need_sign_xor) {
+        for (; i + 4 <= n; i += 4) {
+            const uint16_t k0 = kbuf1[i + 0], k1 = kbuf1[i + 1], k2 = kbuf1[i + 2], k3 = kbuf1[i + 3];
+            const T v0 = static_cast<T>(_pdep_u64(static_cast<uint64_t>(k0), rem_mask) | out_fixed);
+            const T v1 = static_cast<T>(_pdep_u64(static_cast<uint64_t>(k1), rem_mask) | out_fixed);
+            const T v2 = static_cast<T>(_pdep_u64(static_cast<uint64_t>(k2), rem_mask) | out_fixed);
+            const T v3 = static_cast<T>(_pdep_u64(static_cast<uint64_t>(k3), rem_mask) | out_fixed);
+            data[h1[k0 >> w0]++] = v0;
+            data[h1[k1 >> w0]++] = v1;
+            data[h1[k2 >> w0]++] = v2;
+            data[h1[k3 >> w0]++] = v3;
+        }
+        for (; i < n; ++i) {
+            const uint16_t k = kbuf1[i];
+            data[h1[k >> w0]++] = static_cast<T>(_pdep_u64(static_cast<uint64_t>(k), rem_mask) | out_fixed);
+        }
+    } else {
+        for (; i + 4 <= n; i += 4) {
+            const uint16_t k0 = kbuf1[i + 0], k1 = kbuf1[i + 1], k2 = kbuf1[i + 2], k3 = kbuf1[i + 3];
+            const T v0 = from_ord64<T>(_pdep_u64(static_cast<uint64_t>(k0), rem_mask) | fixed_bits);
+            const T v1 = from_ord64<T>(_pdep_u64(static_cast<uint64_t>(k1), rem_mask) | fixed_bits);
+            const T v2 = from_ord64<T>(_pdep_u64(static_cast<uint64_t>(k2), rem_mask) | fixed_bits);
+            const T v3 = from_ord64<T>(_pdep_u64(static_cast<uint64_t>(k3), rem_mask) | fixed_bits);
+            data[h1[k0 >> w0]++] = v0;
+            data[h1[k1 >> w0]++] = v1;
+            data[h1[k2 >> w0]++] = v2;
+            data[h1[k3 >> w0]++] = v3;
+        }
+        for (; i < n; ++i) {
+            const uint16_t k = kbuf1[i];
+            data[h1[k >> w0]++] = from_ord64<T>(_pdep_u64(static_cast<uint64_t>(k), rem_mask) | fixed_bits);
+        }
     }
 }
 
