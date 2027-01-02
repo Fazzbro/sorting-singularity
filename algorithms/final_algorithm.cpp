@@ -1898,8 +1898,12 @@ void cmp_i32_loop_zmm(int32_t* a, size_t n, int bad_allowed, bool leftmost, int3
             continue;
         }
 
-        // Dense fast path: zero TrackMinMax overhead, zero memcpy L1 overhead!
-        const auto pr = avx512::partition_i32_zmm_core<true, false, UseIntel>(a, n, pivot);
+        // Dense fast path:
+        //   - Intel: hardware vpcompressd [mem]{k} all the way down (ZERO memcpy tax!)
+        //   - AMD Zen 4/5: branchless unmasked L1 partitioner for n <= 8192 (32 KB fits 48 KB Zen 5 L1D!)
+        const auto pr = (!UseIntel && n <= 8192)
+            ? avx512::partition_i32_zmm_l1<true, false>(a, n, pivot, hi_buf)
+            : avx512::partition_i32_zmm_core<true, false, UseIntel>(a, n, pivot);
         size_t l_size = pr.split;
         size_t r_start = pr.split;
         size_t r_size = n - pr.split;
@@ -2089,7 +2093,9 @@ void cmp_i64_loop_zmm(int64_t* a, size_t n, int bad_allowed, bool leftmost, int6
             continue;
         }
 
-        const auto pr = avx512::partition_i64_zmm_core<true, false, UseIntel>(a, n, pivot);
+        const auto pr = (!UseIntel && n <= 4096)
+            ? avx512::partition_i64_zmm_l1<true, false>(a, n, pivot, hi_buf)
+            : avx512::partition_i64_zmm_core<true, false, UseIntel>(a, n, pivot);
         size_t l_size = pr.split;
         size_t r_start = pr.split;
         size_t r_size = n - pr.split;
@@ -2306,7 +2312,8 @@ void cmp_i32_loop(int32_t* a, size_t n, int bad_allowed, bool leftmost) noexcept
     if (singularity::cpu_features().is_intel) {
         cmp_i32_loop_zmm<true>(a, n, bad_allowed, leftmost, nullptr);
     } else {
-        cmp_i32_loop_zmm<false>(a, n, bad_allowed, leftmost, nullptr);
+        alignas(64) int32_t hi_storage[8192 + 16];
+        cmp_i32_loop_zmm<false>(a, n, bad_allowed, leftmost, hi_storage);
     }
 #else
     alignas(64) int32_t hi_storage[4096 + 16];
@@ -2451,7 +2458,8 @@ void cmp_i64_loop(int64_t* a, size_t n, int bad_allowed, bool leftmost) noexcept
     if (singularity::cpu_features().is_intel) {
         cmp_i64_loop_zmm<true>(a, n, bad_allowed, leftmost, nullptr);
     } else {
-        cmp_i64_loop_zmm<false>(a, n, bad_allowed, leftmost, nullptr);
+        alignas(64) int64_t hi_storage[4096 + 8];
+        cmp_i64_loop_zmm<false>(a, n, bad_allowed, leftmost, hi_storage);
     }
 #else
     alignas(64) int64_t hi_storage[2048 + 8];
@@ -3600,7 +3608,9 @@ void cmp_f32_loop_zmm(float* a, size_t n, int bad_allowed, bool leftmost, float*
             else { cmp_f32_loop_zmm<UseIntel>(a + l_size, r_size, bad_allowed, false, hi_buf); n = l_size; }
             continue;
         }
-        const auto pr = avx512::partition_f32_zmm_core<true, false, UseIntel>(a, n, pivot);
+        const auto pr = (!UseIntel && n <= 8192)
+            ? avx512::partition_f32_zmm_l1<true, false>(a, n, pivot, hi_buf)
+            : avx512::partition_f32_zmm_core<true, false, UseIntel>(a, n, pivot);
         size_t l_size = pr.split, r_start = pr.split, r_size = n - pr.split;
         if (l_size == 0) {
             if (r_size <= 1) return;
@@ -3688,8 +3698,9 @@ void singularity_sort_cmp_f32(float* data, size_t n) {
                     if (split > 1) final_detail::cmp_f32_loop_zmm<true>(data, split, budget, true, nullptr);
                     if (n - split > 1) final_detail::cmp_f32_loop_zmm<true>(data + split, n - split, budget, split == 0, nullptr);
                 } else {
-                    if (split > 1) final_detail::cmp_f32_loop_zmm<false>(data, split, budget, true, nullptr);
-                    if (n - split > 1) final_detail::cmp_f32_loop_zmm<false>(data + split, n - split, budget, split == 0, nullptr);
+                    alignas(64) float hi_storage[8192 + 16];
+                    if (split > 1) final_detail::cmp_f32_loop_zmm<false>(data, split, budget, true, hi_storage);
+                    if (n - split > 1) final_detail::cmp_f32_loop_zmm<false>(data + split, n - split, budget, split == 0, hi_storage);
                 }
                 return;
             }
@@ -3699,7 +3710,8 @@ void singularity_sort_cmp_f32(float* data, size_t n) {
             if (singularity::cpu_features().is_intel) {
                 final_detail::cmp_f32_loop_zmm<true>(data, n, final_detail::log2_floor(n) + 1, true, nullptr);
             } else {
-                final_detail::cmp_f32_loop_zmm<false>(data, n, final_detail::log2_floor(n) + 1, true, nullptr);
+                alignas(64) float hi_storage[8192 + 16];
+                final_detail::cmp_f32_loop_zmm<false>(data, n, final_detail::log2_floor(n) + 1, true, hi_storage);
             }
             return;
         }
