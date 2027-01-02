@@ -250,7 +250,36 @@ inline void sort128_i32_zmm_regs(__m512i r[8]) noexcept {
     for (int j = 0; j < 8; ++j) r[j] = ce_swap1_i32(r[j], 0xAAAAu);
     bitonic_merge_cols8_i32(r);
 
-    // Transpose 8x16 -> r[j] = [col[2j][0..7], col[2j+1][0..7]] (4 already-sorted 32-elem runs!)
+    // Stage C (4->2 cols of 64): 1-cycle vpshufd 0x1B (ZERO vpermd!)
+    for (int i = 0; i < 4; ++i) {
+        __m512i a = r[i], b = r[7 - i];
+        __m512i ar = _mm512_shuffle_epi32(a, _MM_PERM_ABCD);
+        __m512i br = _mm512_shuffle_epi32(b, _MM_PERM_ABCD);
+        r[i]     = _mm512_mask_mov_epi32(a, 0xF0F0u, br);
+        r[7 - i] = _mm512_mask_mov_epi32(b, 0xF0F0u, ar);
+    }
+    for (int j = 0; j < 8; ++j) r[j] = ce_swap4_i32(r[j], 0xF0F0u);
+    for (int j = 0; j < 8; ++j) r[j] = ce_swap2_i32(r[j], 0xCCCCu);
+    for (int j = 0; j < 8; ++j) r[j] = ce_swap1_i32(r[j], 0xAAAAu);
+    bitonic_merge_cols8_i32(r);
+
+    // Stage D (2->1 col of 128): ZERO vpermd, 100% globally sorted before transpose!
+    for (int i = 0; i < 4; ++i) {
+        __m512i a = r[i], b = r[7 - i];
+        __m512i a1 = _mm512_shuffle_epi32(a, _MM_PERM_ABCD);
+        __m512i b1 = _mm512_shuffle_epi32(b, _MM_PERM_ABCD);
+        __m512i ar = _mm512_shuffle_i32x4(a1, a1, 0xB1);
+        __m512i br = _mm512_shuffle_i32x4(b1, b1, 0xB1);
+        r[i]     = _mm512_mask_mov_epi32(a, 0xFF00u, br);
+        r[7 - i] = _mm512_mask_mov_epi32(b, 0xFF00u, ar);
+    }
+    for (int j = 0; j < 8; ++j) r[j] = ce_swap8_i32(r[j], 0xFF00u);
+    for (int j = 0; j < 8; ++j) r[j] = ce_swap4_i32(r[j], 0xF0F0u);
+    for (int j = 0; j < 8; ++j) r[j] = ce_swap2_i32(r[j], 0xCCCCu);
+    for (int j = 0; j < 8; ++j) r[j] = ce_swap1_i32(r[j], 0xAAAAu);
+    bitonic_merge_cols8_i32(r);
+
+    // Transpose 8x16 -> r[j] = [col[2j][0..7], col[2j+1][0..7]] (100% SORTED, ZERO horizontal merges!)
     __m512i s[8];
     for (int i = 0; i < 8; i += 2) {
         s[i + 0] = _mm512_unpacklo_epi32(r[i], r[i + 1]);
@@ -271,10 +300,6 @@ inline void sort128_i32_zmm_regs(__m512i r[8]) noexcept {
     r[4] = _mm512_shuffle_i32x4(a1, b1, 0x88); r[6] = _mm512_shuffle_i32x4(a1, b1, 0xDD);
     r[1] = _mm512_shuffle_i32x4(c0, d0, 0x88); r[3] = _mm512_shuffle_i32x4(c0, d0, 0xDD);
     r[5] = _mm512_shuffle_i32x4(c1, d1, 0x88); r[7] = _mm512_shuffle_i32x4(c1, d1, 0xDD);
-
-    merge64_sorted_i32(r[0], r[1], r[2], r[3]);
-    merge64_sorted_i32(r[4], r[5], r[6], r[7]);
-    merge128_sorted_i32(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
 }
 
 inline void bitonic_merge_cols16_i32(__m512i v[16]) noexcept {
@@ -307,19 +332,36 @@ inline void sort256_i32_zmm_regs(__m512i v[16]) noexcept {
     for (int r = 0; r < 16; ++r) v[r] = ce_swap1_i32(v[r], 0xAAAAu);
     bitonic_merge_cols16_i32(v);
 
-    transpose16x16_i32(v);
-    merge128_sorted_i32(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
-    merge128_sorted_i32(v[8], v[9], v[10], v[11], v[12], v[13], v[14], v[15]);
-    // In-place bitonic split (17 ZMMs live -> 0 stack spills!)
+    // Stage C (4->2 cols of 128): 1-cycle vpshufd 0x1B (ZERO vpermd!)
     for (int i = 0; i < 8; ++i) {
-        __m512i a  = v[i];
-        __m512i rv = reverse16_i32(v[15 - i]);
-        v[i]      = _mm512_min_epi32(a, rv);
-        v[15 - i] = _mm512_max_epi32(a, rv);
+        __m512i a = v[i], b = v[15 - i];
+        __m512i ar = _mm512_shuffle_epi32(a, _MM_PERM_ABCD);
+        __m512i br = _mm512_shuffle_epi32(b, _MM_PERM_ABCD);
+        v[i]      = _mm512_mask_mov_epi32(a, 0xF0F0u, br);
+        v[15 - i] = _mm512_mask_mov_epi32(b, 0xF0F0u, ar);
     }
-    merge128_from_bitonic_i32(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
-    merge128_from_bitonic_i32(v[15], v[14], v[13], v[12], v[11], v[10], v[9], v[8]);
-    for (int i = 0; i < 4; ++i) std::swap(v[8 + i], v[15 - i]);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap4_i32(v[r], 0xF0F0u);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap2_i32(v[r], 0xCCCCu);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap1_i32(v[r], 0xAAAAu);
+    bitonic_merge_cols16_i32(v);
+
+    // Stage D (2->1 col of 256): ZERO vpermd, ZERO horizontal merges!
+    for (int i = 0; i < 8; ++i) {
+        __m512i a = v[i], b = v[15 - i];
+        __m512i a1 = _mm512_shuffle_epi32(a, _MM_PERM_ABCD);
+        __m512i b1 = _mm512_shuffle_epi32(b, _MM_PERM_ABCD);
+        __m512i ar = _mm512_shuffle_i32x4(a1, a1, 0xB1);
+        __m512i br = _mm512_shuffle_i32x4(b1, b1, 0xB1);
+        v[i]      = _mm512_mask_mov_epi32(a, 0xFF00u, br);
+        v[15 - i] = _mm512_mask_mov_epi32(b, 0xFF00u, ar);
+    }
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap8_i32(v[r], 0xFF00u);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap4_i32(v[r], 0xF0F0u);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap2_i32(v[r], 0xCCCCu);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap1_i32(v[r], 0xAAAAu);
+    bitonic_merge_cols16_i32(v);
+
+    transpose16x16_i32(v);
 }
 
 inline __mmask16 mask16_for(size_t n, size_t offset) noexcept {
@@ -650,8 +692,20 @@ inline void sort64_i64_zmm_regs(__m512i v[8]) noexcept {
     for (int r = 0; r < 8; ++r) v[r] = ce_swap1_i64(v[r], 0xAAu);
     bitonic_merge_cols8_i64(v);
 
+    // Stage C (2->1 col of 64): 1-cycle imm8 vpermq (ZERO index table, ZERO horizontal merge64!)
+    for (int i = 0; i < 4; ++i) {
+        __m512i a = v[i], b = v[7 - i];
+        __m512i ar = _mm512_permutex_epi64(a, 0x1B);
+        __m512i br = _mm512_permutex_epi64(b, 0x1B);
+        v[i]     = _mm512_mask_mov_epi64(a, 0xF0u, br);
+        v[7 - i] = _mm512_mask_mov_epi64(b, 0xF0u, ar);
+    }
+    for (int r = 0; r < 8; ++r) v[r] = ce_swap4_i64(v[r], 0xF0u);
+    for (int r = 0; r < 8; ++r) v[r] = ce_swap2_i64(v[r], 0xCCu);
+    for (int r = 0; r < 8; ++r) v[r] = ce_swap1_i64(v[r], 0xAAu);
+    bitonic_merge_cols8_i64(v);
+
     transpose8x8_i64(v);
-    merge64_sorted_i64(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
 }
 
 inline void sort_cols16_i64(__m512i v[16]) noexcept {
@@ -2161,6 +2215,35 @@ inline void sort128_f32_zmm_regs(__m512 r[8]) noexcept {
     for (int j = 0; j < 8; ++j) r[j] = ce_swap1_f32(r[j], 0xAAAAu);
     bitonic_merge_cols8_f32(r);
 
+    // Stage C (4->2 cols of 64): ZERO vpermps!
+    for (int i = 0; i < 4; ++i) {
+        __m512 a = r[i], b = r[7 - i];
+        __m512 ar = _mm512_permute_ps(a, _MM_PERM_ABCD);
+        __m512 br = _mm512_permute_ps(b, _MM_PERM_ABCD);
+        r[i]     = _mm512_mask_mov_ps(a, 0xF0F0u, br);
+        r[7 - i] = _mm512_mask_mov_ps(b, 0xF0F0u, ar);
+    }
+    for (int j = 0; j < 8; ++j) r[j] = ce_swap4_f32(r[j], 0xF0F0u);
+    for (int j = 0; j < 8; ++j) r[j] = ce_swap2_f32(r[j], 0xCCCCu);
+    for (int j = 0; j < 8; ++j) r[j] = ce_swap1_f32(r[j], 0xAAAAu);
+    bitonic_merge_cols8_f32(r);
+
+    // Stage D (2->1 col of 128): ZERO vpermps, ZERO horizontal merges!
+    for (int i = 0; i < 4; ++i) {
+        __m512 a = r[i], b = r[7 - i];
+        __m512 a1 = _mm512_permute_ps(a, _MM_PERM_ABCD);
+        __m512 b1 = _mm512_permute_ps(b, _MM_PERM_ABCD);
+        __m512 ar = _mm512_shuffle_f32x4(a1, a1, 0xB1);
+        __m512 br = _mm512_shuffle_f32x4(b1, b1, 0xB1);
+        r[i]     = _mm512_mask_mov_ps(a, 0xFF00u, br);
+        r[7 - i] = _mm512_mask_mov_ps(b, 0xFF00u, ar);
+    }
+    for (int j = 0; j < 8; ++j) r[j] = ce_swap8_f32(r[j], 0xFF00u);
+    for (int j = 0; j < 8; ++j) r[j] = ce_swap4_f32(r[j], 0xF0F0u);
+    for (int j = 0; j < 8; ++j) r[j] = ce_swap2_f32(r[j], 0xCCCCu);
+    for (int j = 0; j < 8; ++j) r[j] = ce_swap1_f32(r[j], 0xAAAAu);
+    bitonic_merge_cols8_f32(r);
+
     __m512i s[8];
     for (int i = 0; i < 8; i += 2) {
         s[i + 0] = _mm512_unpacklo_epi32(_mm512_castps_si512(r[i]), _mm512_castps_si512(r[i + 1]));
@@ -2185,10 +2268,6 @@ inline void sort128_f32_zmm_regs(__m512 r[8]) noexcept {
     r[3] = _mm512_castsi512_ps(_mm512_shuffle_i32x4(c0, d0, 0xDD));
     r[5] = _mm512_castsi512_ps(_mm512_shuffle_i32x4(c1, d1, 0x88));
     r[7] = _mm512_castsi512_ps(_mm512_shuffle_i32x4(c1, d1, 0xDD));
-
-    merge64_sorted_f32(r[0], r[1], r[2], r[3]);
-    merge64_sorted_f32(r[4], r[5], r[6], r[7]);
-    merge128_sorted_f32(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
 }
 inline void sort_cols16_f32(__m512 v[16]) noexcept {
     auto ce = [&](int i, int j) noexcept { cmp_exch_f32(v[i], v[j]); };
@@ -2230,21 +2309,39 @@ inline void sort256_f32_zmm_regs(__m512 v[16]) noexcept {
     for (int r = 0; r < 16; ++r) v[r] = ce_swap1_f32(v[r], 0xAAAAu);
     bitonic_merge_cols16_f32(v);
 
+    // Stage C (4->2 cols of 128): ZERO vpermps!
+    for (int i = 0; i < 8; ++i) {
+        __m512 a = v[i], b = v[15 - i];
+        __m512 ar = _mm512_permute_ps(a, _MM_PERM_ABCD);
+        __m512 br = _mm512_permute_ps(b, _MM_PERM_ABCD);
+        v[i]      = _mm512_mask_mov_ps(a, 0xF0F0u, br);
+        v[15 - i] = _mm512_mask_mov_ps(b, 0xF0F0u, ar);
+    }
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap4_f32(v[r], 0xF0F0u);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap2_f32(v[r], 0xCCCCu);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap1_f32(v[r], 0xAAAAu);
+    bitonic_merge_cols16_f32(v);
+
+    // Stage D (2->1 col of 256): ZERO vpermps, ZERO horizontal merges!
+    for (int i = 0; i < 8; ++i) {
+        __m512 a = v[i], b = v[15 - i];
+        __m512 a1 = _mm512_permute_ps(a, _MM_PERM_ABCD);
+        __m512 b1 = _mm512_permute_ps(b, _MM_PERM_ABCD);
+        __m512 ar = _mm512_shuffle_f32x4(a1, a1, 0xB1);
+        __m512 br = _mm512_shuffle_f32x4(b1, b1, 0xB1);
+        v[i]      = _mm512_mask_mov_ps(a, 0xFF00u, br);
+        v[15 - i] = _mm512_mask_mov_ps(b, 0xFF00u, ar);
+    }
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap8_f32(v[r], 0xFF00u);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap4_f32(v[r], 0xF0F0u);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap2_f32(v[r], 0xCCCCu);
+    for (int r = 0; r < 16; ++r) v[r] = ce_swap1_f32(v[r], 0xAAAAu);
+    bitonic_merge_cols16_f32(v);
+
     __m512i vi[16];
     for (int i = 0; i < 16; ++i) vi[i] = _mm512_castps_si512(v[i]);
     transpose16x16_i32(vi);
     for (int i = 0; i < 16; ++i) v[i] = _mm512_castsi512_ps(vi[i]);
-    merge128_sorted_f32(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
-    merge128_sorted_f32(v[8], v[9], v[10], v[11], v[12], v[13], v[14], v[15]);
-    for (int i = 0; i < 8; ++i) {
-        __m512 a  = v[i];
-        __m512 rv = reverse16_f32(v[15 - i]);
-        v[i]      = _mm512_min_ps(a, rv);
-        v[15 - i] = _mm512_max_ps(a, rv);
-    }
-    merge128_from_bitonic_f32(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
-    merge128_from_bitonic_f32(v[15], v[14], v[13], v[12], v[11], v[10], v[9], v[8]);
-    for (int i = 0; i < 4; ++i) std::swap(v[8 + i], v[15 - i]);
 }
 inline void sort_small_256_f32_zmm(float* p, size_t n) noexcept {
     if (n <= 1) return;
