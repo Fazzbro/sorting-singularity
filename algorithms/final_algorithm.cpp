@@ -1625,7 +1625,46 @@ struct PivotInfo {
     T pivot;
     bool heavy_dup;
     bool likely_min;
+    bool all_equal;
 };
+
+inline bool all_equal_i32_avx2(const int32_t* a, size_t n, int32_t val) noexcept {
+    const __m256i v = _mm256_set1_epi32(val);
+    size_t i = 0;
+    for (; i + 32 <= n; i += 32) {
+        const __m256i x0 = _mm256_xor_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i + 0)),  v);
+        const __m256i x1 = _mm256_xor_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i + 8)),  v);
+        const __m256i x2 = _mm256_xor_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i + 16)), v);
+        const __m256i x3 = _mm256_xor_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i + 24)), v);
+        const __m256i any = _mm256_or_si256(_mm256_or_si256(x0, x1), _mm256_or_si256(x2, x3));
+        if (!_mm256_testz_si256(any, any)) return false;
+    }
+    for (; i + 8 <= n; i += 8) {
+        const __m256i x = _mm256_xor_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i)), v);
+        if (!_mm256_testz_si256(x, x)) return false;
+    }
+    for (; i < n; ++i) if (a[i] != val) return false;
+    return true;
+}
+
+inline bool all_equal_i64_avx2(const int64_t* a, size_t n, int64_t val) noexcept {
+    const __m256i v = _mm256_set1_epi64x(val);
+    size_t i = 0;
+    for (; i + 16 <= n; i += 16) {
+        const __m256i x0 = _mm256_xor_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i + 0)),  v);
+        const __m256i x1 = _mm256_xor_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i + 4)),  v);
+        const __m256i x2 = _mm256_xor_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i + 8)),  v);
+        const __m256i x3 = _mm256_xor_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i + 12)), v);
+        const __m256i any = _mm256_or_si256(_mm256_or_si256(x0, x1), _mm256_or_si256(x2, x3));
+        if (!_mm256_testz_si256(any, any)) return false;
+    }
+    for (; i + 4 <= n; i += 4) {
+        const __m256i x = _mm256_xor_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i)), v);
+        if (!_mm256_testz_si256(x, x)) return false;
+    }
+    for (; i < n; ++i) if (a[i] != val) return false;
+    return true;
+}
 
 inline __m256i med3_ymm_i32(__m256i a, __m256i b, __m256i c) noexcept {
     __m256i mn = _mm256_min_epi32(a, b);
@@ -1661,7 +1700,7 @@ inline PivotInfo<int32_t> select_pivot_vq_i32(int32_t* a, size_t n) noexcept {
         const int32_t p = s[3];
         const bool likely_min = (s[0] == p);
         const bool heavy_dup = likely_min || (s[1] == p && s[6] == p);
-        return {p, heavy_dup, likely_min};
+        return {p, heavy_dup, likely_min, (s[0] == s[7])};
     }
     if (n > 256) {
         __m256i v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a));
@@ -1673,11 +1712,11 @@ inline PivotInfo<int32_t> select_pivot_vq_i32(int32_t* a, size_t n) noexcept {
         const int32_t p = s[3];
         const bool likely_min = (s[0] == p);
         const bool heavy_dup = likely_min || (s[1] == p && s[6] == p);
-        return {p, heavy_dup, likely_min};
+        return {p, heavy_dup, likely_min, (s[0] == s[7])};
     }
     const size_t half = n >> 1;
     sort3(a[0], a[half], a[n - 1]);
-    return {a[half], false, false};
+    return {a[half], false, false, false};
 }
 
 inline PivotInfo<int64_t> select_pivot_vq_i64(int64_t* a, size_t n) noexcept {
@@ -1702,7 +1741,7 @@ inline PivotInfo<int64_t> select_pivot_vq_i64(int64_t* a, size_t n) noexcept {
         const int64_t p = s[1];
         const bool likely_min = (s[0] == p);
         const bool heavy_dup = likely_min || (s[1] == s[2]);
-        return {p, heavy_dup, likely_min};
+        return {p, heavy_dup, likely_min, (s[0] == s[3])};
     }
     if (n > 128) {
         __m256i v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a));
@@ -1714,11 +1753,11 @@ inline PivotInfo<int64_t> select_pivot_vq_i64(int64_t* a, size_t n) noexcept {
         const int64_t p = s[1];
         const bool likely_min = (s[0] == p);
         const bool heavy_dup = likely_min || (s[1] == s[2]);
-        return {p, heavy_dup, likely_min};
+        return {p, heavy_dup, likely_min, (s[0] == s[3])};
     }
     const size_t half = n >> 1;
     sort3(a[0], a[half], a[n - 1]);
-    return {a[half], false, false};
+    return {a[half], false, false, false};
 }
 
 template <typename T>
@@ -2150,6 +2189,7 @@ void cmp_i32_loop_impl(int32_t* a, size_t n, int bad_allowed, bool leftmost, int
         }
         const auto pi = select_pivot_vq_i32(a, n);
         const int32_t pivot = pi.pivot;
+        if (pi.all_equal && all_equal_i32_avx2(a, n, pivot)) return;
         if (pi.likely_min || (!leftmost && !(a[-1] < pivot))) {
             const auto pr = partition_i32_unrolled<false, true>(a, n, pivot, hi_buf);
             if (pr.min_all == pr.max_all) return;
@@ -2328,6 +2368,7 @@ void cmp_i64_loop_impl(int64_t* a, size_t n, int bad_allowed, bool leftmost, int
         }
         const auto pi = select_pivot_vq_i64(a, n);
         const int64_t pivot = pi.pivot;
+        if (pi.all_equal && all_equal_i64_avx2(a, n, pivot)) return;
         if (pi.likely_min || (!leftmost && !(a[-1] < pivot))) {
             const auto pr = partition_i64_unrolled<false, true>(a, n, pivot, hi_buf);
             if (pr.min_all == pr.max_all) return;
