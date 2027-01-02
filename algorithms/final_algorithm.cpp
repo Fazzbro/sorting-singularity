@@ -1876,14 +1876,22 @@ void cmp_i32_loop_zmm(int32_t* a, size_t n, int bad_allowed, bool leftmost, int3
             continue;
         }
 
-        // Dense fast path: zero TrackMinMax overhead, hoisted <UseIntel> template!
-        const auto pr = avx512::partition_i32_zmm_core<true, false, UseIntel>(a, n, pivot);
+        // Dense / moderate-dup path:
+        //   - For n <= 4096: forward-streaming L1 partition (ZERO masked stores, ZERO take_left, ZERO edge overhead!)
+        //   - When pi.has_dup (e.g. many_duplicates / highly_skewed): TrackMinMax=true enables O(1) constant-half exit!
+        const auto pr = pi.has_dup
+            ? ((n <= 4096) ? avx512::partition_i32_zmm_l1<true, true>(a, n, pivot, hi_buf)
+                           : avx512::partition_i32_zmm_core<true, true, UseIntel>(a, n, pivot))
+            : ((n <= 4096) ? avx512::partition_i32_zmm_l1<true, false>(a, n, pivot, hi_buf)
+                           : avx512::partition_i32_zmm_core<true, false, UseIntel>(a, n, pivot));
         size_t l_size = pr.split;
         size_t r_start = pr.split;
         size_t r_size = n - pr.split;
+        bool left_done  = (l_size <= 1 || (pi.has_dup && pr.min_l == pr.max_l));
+        bool right_done = (r_size <= 1 || (pi.has_dup && pr.min_r == pr.max_r));
 
         if (l_size == 0) {
-            if (r_size <= 1) return;
+            if (right_done) return;
             const auto pr2 = avx512::partition3_eqdrop_i32_zmm_core<UseIntel>(a, n, pivot);
             const size_t eq_end = pr2.gt_start;
             const size_t rem_n  = n - eq_end;
@@ -1899,9 +1907,9 @@ void cmp_i32_loop_zmm(int32_t* a, size_t n, int bad_allowed, bool leftmost, int3
             a += eq_end; n = rem_n; leftmost = false;
             continue;
         }
-        if (l_size <= 1 && r_size <= 1) return;
-        if (l_size <= 1) { a += r_start; n = r_size; leftmost = false; continue; }
-        if (r_size <= 1) { n = l_size; continue; }
+        if (left_done && right_done) return;
+        if (left_done) { a += r_start; n = r_size; leftmost = false; continue; }
+        if (right_done) { n = l_size; continue; }
 
         if ((l_size < (n >> 3)) || (r_size < (n >> 3))) {
             if (--bad_allowed == 0) {
@@ -2047,13 +2055,19 @@ void cmp_i64_loop_zmm(int64_t* a, size_t n, int bad_allowed, bool leftmost, int6
             continue;
         }
 
-        const auto pr = avx512::partition_i64_zmm_core<true, false, UseIntel>(a, n, pivot);
+        const auto pr = pi.has_dup
+            ? ((n <= 2048) ? avx512::partition_i64_zmm_l1<true, true>(a, n, pivot, hi_buf)
+                           : avx512::partition_i64_zmm_core<true, true, UseIntel>(a, n, pivot))
+            : ((n <= 2048) ? avx512::partition_i64_zmm_l1<true, false>(a, n, pivot, hi_buf)
+                           : avx512::partition_i64_zmm_core<true, false, UseIntel>(a, n, pivot));
         size_t l_size = pr.split;
         size_t r_start = pr.split;
         size_t r_size = n - pr.split;
+        bool left_done  = (l_size <= 1 || (pi.has_dup && pr.min_l == pr.max_l));
+        bool right_done = (r_size <= 1 || (pi.has_dup && pr.min_r == pr.max_r));
 
         if (l_size == 0) {
-            if (r_size <= 1) return;
+            if (right_done) return;
             const auto pr2 = avx512::partition3_eqdrop_i64_zmm_core<UseIntel>(a, n, pivot);
             const size_t eq_end = pr2.gt_start;
             const size_t rem_n  = n - eq_end;
@@ -2069,9 +2083,9 @@ void cmp_i64_loop_zmm(int64_t* a, size_t n, int bad_allowed, bool leftmost, int6
             a += eq_end; n = rem_n; leftmost = false;
             continue;
         }
-        if (l_size <= 1 && r_size <= 1) return;
-        if (l_size <= 1) { a += r_start; n = r_size; leftmost = false; continue; }
-        if (r_size <= 1) { n = l_size; continue; }
+        if (left_done && right_done) return;
+        if (left_done) { a += r_start; n = r_size; leftmost = false; continue; }
+        if (right_done) { n = l_size; continue; }
 
         if ((l_size < (n >> 3)) || (r_size < (n >> 3))) {
             if (--bad_allowed == 0) {
@@ -2261,7 +2275,7 @@ void cmp_i32_loop_impl(int32_t* a, size_t n, int bad_allowed, bool leftmost, int
 
 void cmp_i32_loop(int32_t* a, size_t n, int bad_allowed, bool leftmost) noexcept {
 #if defined(__AVX512F__)
-    alignas(64) int32_t hi_storage[384 + 16];
+    alignas(64) int32_t hi_storage[4096 + 16];
     if (singularity::cpu_features().is_intel) {
         cmp_i32_loop_zmm<true>(a, n, bad_allowed, leftmost, hi_storage);
     } else {
@@ -2407,7 +2421,7 @@ void cmp_i64_loop_impl(int64_t* a, size_t n, int bad_allowed, bool leftmost, int
 
 void cmp_i64_loop(int64_t* a, size_t n, int bad_allowed, bool leftmost) noexcept {
 #if defined(__AVX512F__)
-    alignas(64) int64_t hi_storage[192 + 8];
+    alignas(64) int64_t hi_storage[2048 + 8];
     if (singularity::cpu_features().is_intel) {
         cmp_i64_loop_zmm<true>(a, n, bad_allowed, leftmost, hi_storage);
     } else {
@@ -3546,12 +3560,14 @@ void cmp_f32_loop_zmm(float* a, size_t n, int bad_allowed, bool leftmost, float*
             else { cmp_f32_loop_zmm<UseIntel>(a + l_size, r_size, bad_allowed, false, hi_buf); n = l_size; }
             continue;
         }
-        const auto pr = pi.heavy_dup
-            ? avx512::partition_f32_zmm_core<true, true, UseIntel>(a, n, pivot)
-            : avx512::partition_f32_zmm_core<true, false, UseIntel>(a, n, pivot);
+        const auto pr = pi.has_dup
+            ? ((n <= 4096) ? avx512::partition_f32_zmm_l1<true, true>(a, n, pivot, hi_buf)
+                           : avx512::partition_f32_zmm_core<true, true, UseIntel>(a, n, pivot))
+            : ((n <= 4096) ? avx512::partition_f32_zmm_l1<true, false>(a, n, pivot, hi_buf)
+                           : avx512::partition_f32_zmm_core<true, false, UseIntel>(a, n, pivot));
         size_t l_size = pr.split, r_start = pr.split, r_size = n - pr.split;
-        bool left_done  = (l_size <= 1 || (pi.heavy_dup && pr.min_l == pr.max_l));
-        bool right_done = (r_size <= 1 || (pi.heavy_dup && pr.min_r == pr.max_r));
+        bool left_done  = (l_size <= 1 || (pi.has_dup && pr.min_l == pr.max_l));
+        bool right_done = (r_size <= 1 || (pi.has_dup && pr.min_r == pr.max_r));
         if (l_size == 0) {
             if (right_done) return;
             const auto pr2 = avx512::partition_f32_zmm_core<false, true, UseIntel>(a, n, pivot);
@@ -3635,7 +3651,7 @@ void singularity_sort_cmp_f32(float* data, size_t n) {
                 : avx512::partition_f32_zmm_root_checked<false>(data, n, pivot, split);
             if (clean) {
                 const int budget = final_detail::log2_floor(n) + 1;
-                alignas(64) float hi_storage[384 + 16];
+                alignas(64) float hi_storage[4096 + 16];
                 if (is_intel) {
                     if (split > 1) final_detail::cmp_f32_loop_zmm<true>(data, split, budget, true, hi_storage);
                     if (n - split > 1) final_detail::cmp_f32_loop_zmm<true>(data + split, n - split, budget, split == 0, hi_storage);
@@ -3648,7 +3664,7 @@ void singularity_sort_cmp_f32(float* data, size_t n) {
             // Any NaN or -0.0f detected: array is still an exact bit-preserving permutation -> fall through!
         } else if (!avx512::float_has_nan_or_negzero_zmm(data, n)) {
             if (final_detail::try_adaptive_order_sort(data, n)) return;
-            alignas(64) float hi_storage[384 + 16];
+            alignas(64) float hi_storage[4096 + 16];
             if (singularity::cpu_features().is_intel) {
                 final_detail::cmp_f32_loop_zmm<true>(data, n, final_detail::log2_floor(n) + 1, true, hi_storage);
             } else {

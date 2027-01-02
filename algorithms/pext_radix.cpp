@@ -598,6 +598,16 @@ inline int build_pext_masks_msd_64(uint64_t diff, unsigned radix_bits, uint64_t 
         widths_out[1] = w_top;
         return 2;
     }
+    // PextRadix v5.2: For k in [20..22] (e.g. morton_3d_21bit), use w_top = 7 (128 buckets) with
+    // 128B (kBlk=16) blocks -> halves Phase B2 random swaps & active streams while staying <= 16 KB L1!
+    if (radix_bits == 8u && k >= 20u && k <= 22u) {
+        const unsigned rem_w = k - 7u; // 13..15 bits -> 1-pass u16 (k=20) or L1 micro-LSD (k=21..22)
+        masks_out[0]  = _pdep_u64((1ULL << rem_w) - 1ULL, diff);
+        widths_out[0] = rem_w;
+        masks_out[1]  = _pdep_u64(((1ULL << 7u) - 1ULL) << rem_w, diff);
+        widths_out[1] = 7u;
+        return 2;
+    }
     const int d = static_cast<int>((k + radix_bits - 1u) / radix_bits);
     unsigned rem_top = k;
     for (int p = d - 1; p >= 0; --p) {
@@ -821,6 +831,8 @@ inline void pext_msd_inplace_64(T* data, size_t n, const uint64_t* masks, const 
     const unsigned pw = popcnt64(masks[pass_idx]);
     if (pw <= 6u) {
         pext_msd_inplace_64_blk<T, 32>(data, n, masks, rem_masks, pass_idx, precomputed_count);
+    } else if (pw == 7u) {
+        pext_msd_inplace_64_blk<T, 16>(data, n, masks, rem_masks, pass_idx, precomputed_count);
     } else {
         pext_msd_inplace_64_blk<T, 8>(data, n, masks, rem_masks, pass_idx, precomputed_count);
     }
@@ -915,8 +927,8 @@ void pext_msd_inplace_64_blk(T* data, size_t n, const uint64_t* masks, const uin
         next_blk[b] = first_blk[b];
     }
 
-    // Fixed O(1) <= 48 KB L1/overflow buffers (256x8 or 64x32 -> ALWAYS 16 KB L1 + 32 KB ovf!)
-    constexpr int kBufBins = (kBlk == 32) ? 64 : 256;
+    // Fixed O(1) <= 48 KB L1/overflow buffers (256x8, 128x16, or 64x32 -> ALWAYS 16 KB L1 + 32 KB ovf!)
+    constexpr int kBufBins = (kBlk == 32) ? 64 : ((kBlk == 16) ? 128 : 256);
     alignas(64) thread_local uint64_t l1_buf_raw[kBufBins][kBlk];
     alignas(64) thread_local uint64_t ovf_buf_raw[kBufBins][2 * kBlk];
     T (*l1_buf)[kBlk] = reinterpret_cast<T (*)[kBlk]>(l1_buf_raw);
@@ -999,27 +1011,27 @@ void pext_msd_inplace_64_blk(T* data, size_t n, const uint64_t* masks, const uin
         }
     }
 
-    if constexpr (kBlk == 32) {
-        // Large-Block (256B = 4 cache lines) Phase B: 4x fewer random swaps!
-        alignas(64) T cur0[32], cur1[32], tmp0[32], tmp1[32];
+    if constexpr (kBlk >= 16) {
+        // Large-Block (128B or 256B) Phase B: 2x-4x fewer random swaps!
+        alignas(64) T cur0[kBlk], cur1[kBlk], tmp0[kBlk], tmp1[kBlk];
         auto bkt_of_val = [&](T v) noexcept -> int {
             return static_cast<int>(_pext_u64(to_ord64(v), mask));
         };
-        auto load_blk = [](T* dst, const T* src) noexcept { std::memcpy(dst, src, 32 * sizeof(T)); };
-        auto store_blk = [](T* dst, const T* src) noexcept { std::memcpy(dst, src, 32 * sizeof(T)); };
+        auto load_blk = [](T* dst, const T* src) noexcept { std::memcpy(dst, src, kBlk * sizeof(T)); };
+        auto store_blk = [](T* dst, const T* src) noexcept { std::memcpy(dst, src, kBlk * sizeof(T)); };
         {
             size_t prev_end = 0;
             auto evacuate = [&](size_t k) noexcept {
-                load_blk(cur0, data + k * 32);
+                load_blk(cur0, data + k * kBlk);
                 while (true) {
                     int tb = bkt_of_val(cur0[0]);
                     size_t dst_slot = next_blk[tb]++;
                     if (dst_slot >= total_aligned) {
-                        store_blk(data + dst_slot * 32, cur0);
+                        store_blk(data + dst_slot * kBlk, cur0);
                         break;
                     } else {
-                        load_blk(tmp0, data + dst_slot * 32);
-                        store_blk(data + dst_slot * 32, cur0);
+                        load_blk(tmp0, data + dst_slot * kBlk);
+                        store_blk(data + dst_slot * kBlk, cur0);
                         load_blk(cur0, tmp0);
                     }
                 }
@@ -1036,7 +1048,7 @@ void pext_msd_inplace_64_blk(T* data, size_t n, const uint64_t* masks, const uin
             while (scan < num_bins) {
                 while (next_blk[scan] < end_blk[scan]) {
                     const size_t origin = next_blk[scan]++;
-                    load_blk(out_r, data + origin * 32);
+                    load_blk(out_r, data + origin * kBlk);
                     const int tb = bkt_of_val(out_r[0]);
                     if (tb != scan) { out_b = scan; out_orig = origin; out_tb = tb; return true; }
                 }
@@ -1052,27 +1064,27 @@ void pext_msd_inplace_64_blk(T* data, size_t n, const uint64_t* masks, const uin
             while (tb0 != b0 && tb0 != b1 && tb1 != b0 && tb1 != b1) {
                 const size_t d0 = next_blk[tb0]++;
                 const size_t d1 = next_blk[tb1]++;
-                load_blk(tmp0, data + d0 * 32);
-                load_blk(tmp1, data + d1 * 32);
-                store_blk(data + d0 * 32, cur0);
-                store_blk(data + d1 * 32, cur1);
+                load_blk(tmp0, data + d0 * kBlk);
+                load_blk(tmp1, data + d1 * kBlk);
+                store_blk(data + d0 * kBlk, cur0);
+                store_blk(data + d1 * kBlk, cur1);
                 load_blk(cur0, tmp0);
                 load_blk(cur1, tmp1);
                 tb0 = bkt_of_val(cur0[0]);
                 tb1 = bkt_of_val(cur1[0]);
             }
             if (tb0 == b0) {
-                store_blk(data + orig0 * 32, cur0);
+                store_blk(data + orig0 * kBlk, cur0);
                 a0 = pop_misplaced(b0, orig0, cur0, tb0);
             } else if (tb0 == b1) {
-                store_blk(data + orig1 * 32, cur0);
+                store_blk(data + orig1 * kBlk, cur0);
                 b1 = b0; orig1 = orig0;
                 a0 = pop_misplaced(b0, orig0, cur0, tb0);
             } else if (tb1 == b1) {
-                store_blk(data + orig1 * 32, cur1);
+                store_blk(data + orig1 * kBlk, cur1);
                 a1 = pop_misplaced(b1, orig1, cur1, tb1);
             } else {
-                store_blk(data + orig0 * 32, cur1);
+                store_blk(data + orig0 * kBlk, cur1);
                 b0 = b1; orig0 = orig1;
                 a1 = pop_misplaced(b1, orig1, cur1, tb1);
             }
@@ -1081,12 +1093,12 @@ void pext_msd_inplace_64_blk(T* data, size_t n, const uint64_t* masks, const uin
         while (a0) {
             while (tb0 != b0) {
                 const size_t d0 = next_blk[tb0]++;
-                load_blk(tmp0, data + d0 * 32);
-                store_blk(data + d0 * 32, cur0);
+                load_blk(tmp0, data + d0 * kBlk);
+                store_blk(data + d0 * kBlk, cur0);
                 load_blk(cur0, tmp0);
                 tb0 = bkt_of_val(cur0[0]);
             }
-            store_blk(data + orig0 * 32, cur0);
+            store_blk(data + orig0 * kBlk, cur0);
             a0 = pop_misplaced(b0, orig0, cur0, tb0);
         }
     } else {
