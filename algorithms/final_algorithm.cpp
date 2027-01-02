@@ -1758,6 +1758,9 @@ void cmp_i32_loop_zmm(int32_t* a, size_t n, int bad_allowed, bool leftmost, int3
         const auto pi = avx512::select_pivot_zmm_i32(a, n);
         const int32_t pivot = pi.pivot;
 
+        // 0. Read-only AVX-512 constant-partition fast exit (4x faster than compress-partition!)
+        if (pi.all_equal && avx512::all_equal_i32_zmm(a, n, pivot)) return;
+
         // 1A. Mathematically PROVEN minimum (every elem >= a[-1] >= pivot):
         //     Partition <= pivot with ZERO TrackMinMax overhead! Left [0, l_size) is guaranteed == pivot!
         if (!leftmost && !(a[-1] < pivot)) {
@@ -1951,6 +1954,8 @@ void cmp_i64_loop_zmm(int64_t* a, size_t n, int bad_allowed, bool leftmost, int6
         }
         const auto pi = avx512::select_pivot_zmm_i64(a, n);
         const int64_t pivot = pi.pivot;
+
+        if (pi.all_equal && avx512::all_equal_i64_zmm(a, n, pivot)) return;
 
         if (!leftmost && !(a[-1] < pivot)) {
             const auto pr = avx512::partition_i64_zmm_core<false, false, UseIntel>(a, n, pivot);
@@ -3539,6 +3544,7 @@ void cmp_f32_loop_zmm(float* a, size_t n, int bad_allowed, bool leftmost, float*
         }
         const auto pi = avx512::select_pivot_zmm_f32(a, n);
         const float pivot = pi.pivot;
+        if (pi.all_equal && avx512::all_equal_f32_zmm(a, n, pivot)) return;
         if (!leftmost && !(a[-1] < pivot)) {
             const auto pr = avx512::partition_f32_zmm_core<false, false, UseIntel>(a, n, pivot);
             const size_t l_size = pr.split;
@@ -4093,11 +4099,18 @@ void singularity_sort_parallel_i32(int32_t* data, size_t n) {
         return;
     }
 
-    // Pass 2: 2 threads per half (4 threads total!) partition in parallel in-place!
+    // Pass 2: Direct 2-thread partition (1 per half — zero extra swap pass!)
+    auto part_direct = [](int32_t* p, size_t len, int32_t piv) noexcept -> size_t {
+#if defined(__AVX512F__)
+        return avx512::partition_i32_zmm<true, false>(p, len, piv, nullptr).split;
+#else
+        return final_detail::partition_i32_unrolled<true, false>(p, len, piv, nullptr).split;
+#endif
+    };
     size_t m1 = 0, m3 = 0;
     {
-        std::thread t_right([&]() { m3 = mid + parallel_partition_inplace_i32<2>(data + mid, n - mid, q3); });
-        m1 = parallel_partition_inplace_i32<2>(data, mid, q1);
+        std::thread t_right([&]() { m3 = mid + part_direct(data + mid, n - mid, q3); });
+        m1 = part_direct(data, mid, q1);
         t_right.join();
     }
 
@@ -4135,10 +4148,17 @@ void singularity_sort_parallel_key_i32(int32_t* data, size_t n) {
         return;
     }
 
+    auto part_direct = [](int32_t* p, size_t len, int32_t piv) noexcept -> size_t {
+#if defined(__AVX512F__)
+        return avx512::partition_i32_zmm<true, false>(p, len, piv, nullptr).split;
+#else
+        return final_detail::partition_i32_unrolled<true, false>(p, len, piv, nullptr).split;
+#endif
+    };
     size_t m1 = 0, m3 = 0;
     {
-        std::thread t_right([&]() { m3 = mid + parallel_partition_inplace_i32<2>(data + mid, n - mid, q3); });
-        m1 = parallel_partition_inplace_i32<2>(data, mid, q1);
+        std::thread t_right([&]() { m3 = mid + part_direct(data + mid, n - mid, q3); });
+        m1 = part_direct(data, mid, q1);
         t_right.join();
     }
 

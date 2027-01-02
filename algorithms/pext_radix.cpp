@@ -1039,13 +1039,31 @@ void pext_msd_inplace_64_blk(T* data, size_t n, const uint64_t* masks, const uin
     }
 
     if constexpr (kBlk >= 16) {
-        // Large-Block (128B or 256B) Phase B: 2x-4x fewer random swaps!
+        // Large-Block (128B or 256B) Phase B: 2x-4x fewer random swaps, pure SIMD register load/store!
         alignas(64) T cur0[kBlk], cur1[kBlk], tmp0[kBlk], tmp1[kBlk];
         auto bkt_of_val = [&](T v) noexcept -> int {
             return static_cast<int>(_pext_u64(to_ord64(v), mask));
         };
-        auto load_blk = [](T* dst, const T* src) noexcept { std::memcpy(dst, src, kBlk * sizeof(T)); };
-        auto store_blk = [](T* dst, const T* src) noexcept { std::memcpy(dst, src, kBlk * sizeof(T)); };
+        auto load_blk = [](T* dst, const T* src) noexcept {
+            for (size_t u = 0; u < kBlk; u += 8) {
+#ifdef __AVX512F__
+                _mm512_store_si512(reinterpret_cast<void*>(dst + u), _mm512_loadu_si512(reinterpret_cast<const void*>(src + u)));
+#else
+                _mm256_store_si256(reinterpret_cast<__m256i*>(dst + u),     _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + u)));
+                _mm256_store_si256(reinterpret_cast<__m256i*>(dst + u + 4), _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + u + 4)));
+#endif
+            }
+        };
+        auto store_blk = [](T* dst, const T* src) noexcept {
+            for (size_t u = 0; u < kBlk; u += 8) {
+#ifdef __AVX512F__
+                _mm512_storeu_si512(reinterpret_cast<void*>(dst + u), _mm512_load_si512(reinterpret_cast<const void*>(src + u)));
+#else
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + u),     _mm256_load_si256(reinterpret_cast<const __m256i*>(src + u)));
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + u + 4), _mm256_load_si256(reinterpret_cast<const __m256i*>(src + u + 4)));
+#endif
+            }
+        };
         {
             size_t prev_end = 0;
             auto evacuate = [&](size_t k) noexcept {
